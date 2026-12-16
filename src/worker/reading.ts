@@ -1,4 +1,4 @@
-import { parseFeed, type Reading } from '../shared/queue.ts'
+import { parseFeed, type Reading } from '../shared/queue.js'
 
 export const FEED_URL =
   'https://secure1.info.gov.hk/immd/mobileapps/2bb9ae17/data/CPQueueTimeR.json'

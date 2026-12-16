@@ -1,5 +1,5 @@
 node_modules/
-.wrangler/
+.vercel/
 public/app.js
 coverage/
 playwright-report/
@@ -7,3 +7,4 @@ test-results/
 .scratch/
 .ruff_cache/
 .DS_Store
+.env*

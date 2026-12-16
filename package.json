@@ -10,8 +10,8 @@
   },
   "scripts": {
     "build": "esbuild src/client/main.ts --bundle --minify --target=es2022 --outfile=public/app.js",
-    "dev": "pnpm build && wrangler dev",
-    "deploy": "pnpm build && wrangler deploy",
+    "dev": "pnpm build && node scripts/dev-server.mjs",
+    "deploy": "vercel deploy --prod",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "coverage": "vitest run --coverage",
@@ -32,7 +32,7 @@
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.173.1"
+    "vercel": "^69.2.0",
+    "vitest": "^5.1.2"
   }
 }

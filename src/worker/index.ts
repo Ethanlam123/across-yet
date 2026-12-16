@@ -1,4 +1,4 @@
-import { getReading, PROVIDER_LIMIT_MS, TryLater } from './cache.ts'
+import { getReading, PROVIDER_LIMIT_MS, TryLater } from './cache.js'
 
 const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff' }
 const JSON_HEADERS = {
@@ -43,4 +43,4 @@ export default {
       )
     }
   },
-} satisfies ExportedHandler<Env>
+}

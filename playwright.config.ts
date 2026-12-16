@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: './e2e',
   use: { baseURL: BASE_URL },
   webServer: {
-    command: 'pnpm build && pnpm wrangler dev --port 8787',
+    command: 'pnpm build && node scripts/dev-server.mjs',
     url: BASE_URL,
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,

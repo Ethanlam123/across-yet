@@ -6,10 +6,12 @@ The requirements, the evidence behind them and every decision are in [HK-SZ-Cros
 
 ## What it is made of
 
-- `src/worker/`: the route `GET /api/reading` on Cloudflare Workers. It fetches the Immigration Department feed, validates it and shares one fetch for 60 seconds. `?fresh=1` is the Update control.
+- `api/reading.ts`: the file Vercel runs as the route `GET /api/reading`. It hands over the handler below.
+- `src/worker/`: the handler for `GET /api/reading`. It fetches the Immigration Department feed, validates it and shares one fetch for 60 seconds. `?fresh=1` is the Update control.
 - `src/shared/`: the rules with no input or output of their own: the service record (crossings, hours, links), feed parsing, opening hours and band labels.
 - `src/client/`: the page's logic. The My bus section reads the KMB and Long Win arrival feed straight from the browser.
-- `public/`: the HTML, the stylesheet and the response headers. `public/app.js` is built from `src/client/main.ts` and is not committed.
+- `public/`: the HTML and the stylesheets. `public/app.js` is built from `src/client/main.ts` and is not committed. The response headers are in `vercel.json`.
+- `scripts/dev-server.mjs`: a local stand-in for Vercel that needs no login. It serves the page and the route, with the handler bundled in memory.
 - `e2e/`: the Playwright tests, with both feeds mocked and a fixed Hong Kong clock.
 
 ## Commands
@@ -22,11 +24,13 @@ The requirements, the evidence behind them and every decision are in [HK-SZ-Cros
 | `pnpm check` | Type check, lint, format check and unit tests. |
 | `pnpm coverage` | Unit tests with coverage. The threshold is 80%. |
 | `pnpm test:e2e` | Browser tests: all of them in Chromium, the smoke test in Firefox and WebKit. |
-| `pnpm deploy` | Build the page and deploy to Cloudflare Workers. |
+| `pnpm run deploy` | Deploy to Vercel and publish to the project's live address. Vercel builds the page itself. |
 
 ## Deploy
 
-Run `pnpm exec wrangler login` once, then `pnpm deploy`. The board then lives at `across-yet.<your-subdomain>.workers.dev`.
+The board lives at [across-yet.vercel.app](https://across-yet.vercel.app). Run `pnpm exec vercel login` once, then `pnpm run deploy`. Vercel builds the page and runs the route in its Hong Kong region. For a preview address instead, run `pnpm exec vercel deploy` without `--prod`.
+
+Vercel keeps import paths as written, so the files behind the route (`api/reading.ts` and `src/worker/`) import each other with a `.js` extension although they are `.ts`. The browser script keeps `.ts`, because esbuild bundles it.
 
 ## Changing the hours
 

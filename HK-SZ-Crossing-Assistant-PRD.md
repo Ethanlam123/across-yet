@@ -1,8 +1,8 @@
 # Hong Kong–Shenzhen crossing assistant
 
-Product requirements document · Draft 2.1 · 16 December 2026 · Hong Kong time (UTC+8)
+Product requirements document · Draft 2.2 · 16 December 2026 · Hong Kong time (UTC+8)
 
-**What changed in this draft.** Draft 2.1 adds the build decisions D19–D23, one bus test (T15) and three corrected bus-feed facts in section 06 and S17. Draft 2.0 is commit `cca3f56`. It made these changes on 16 December 2026. The owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
+**What changed in this draft.** Draft 2.2 moves the host from Cloudflare Workers to Vercel: decision D24, the host bullets in section 07, source S19 and the wording of D12, D13, D20, D22 and D23. Draft 2.1 is commit `1720577`. It added the build decisions D19–D23, one bus test (T15) and three corrected bus-feed facts in section 06 and S17. Draft 2.0 is commit `cca3f56`. It made these changes on 16 December 2026. The owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
 
 **Reading guide** · Purpose 01 · Evidence 02 · Crossings 03 · The board 04–05 · Rules 06 · Build 07 · Tests 08 · Sources 09 · Decisions 10 · Deferred designs 11
 
@@ -227,17 +227,17 @@ The dictionary’s own wording is “System Under Maintenance” and “Non Serv
 - The page sets a Content-Security-Policy with no third-party scripts, sets standard security headers and uses no cookies. It collects no analytics, no location and no personal trip history. Query strings are not logged.
 - The page credits the provider and DATA.GOV.HK as the terms require. [S12]
 
-**Host and stack.** [D12, S15]
+**Host and stack.** [D12, D19, D24, S19]
 
-- Cloudflare Workers on the free plan.
-- The page is HTML, CSS and a small script served as static assets. Requests to static assets are free and unlimited.
-- One route, `GET /api/reading`, is TypeScript with no web framework. It fetches the feed and returns every crossing in both directions with `checked_at`, a null `source_at` and the provider’s `Last-Modified` as `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the Worker’s own memory, so it is shared only where the Worker runs. The browser asks for it when the page loads, every 45 seconds and when the tab resumes. [D20]
-- The free plan allows 100,000 Worker requests a day and 10 ms of CPU time per request. Keep the route trivial. Cloudflare’s docs put server-side rendering with a framework at 10–20 ms of CPU, which is why the first release uses none.
-- Python Workers are generally available. Their support on the free plan was not confirmed, which is one reason for TypeScript.
-- Tooling [D19]: pnpm, strict TypeScript, Vitest for unit and route tests, Playwright for browser tests, ESLint, Prettier and esbuild for the one browser script. There is no runtime dependency.
-- Address [D22]: the free `workers.dev` address first. It is reported blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. [S18]
+- Vercel on the Hobby plan. Cloudflare Workers was the host until D24 on 16 December 2026.
+- The page is HTML, CSS and a small script served as static files from every Vercel region. Requests for them do not use the function quota.
+- One route, `GET /api/reading`, is TypeScript with no web framework. `api/reading.ts` hands Vercel the handler in `src/worker/`. Vercel keeps import paths as written, so the files behind the route import each other with a `.js` extension although they are `.ts`. It fetches the feed and returns every crossing in both directions with `checked_at`, a null `source_at` and the provider’s `Last-Modified` as `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the memory of the function instance, so it is shared only where that instance runs. The route runs in Vercel’s Hong Kong region, `hkg1`. The browser asks for it when the page loads, every 45 seconds and when the tab resumes. [D20]
+- Keep the route trivial and use no framework. A page view makes at most one function request every 45 seconds, far below any plan quota.
+- The response headers that `public/_headers` held are in `vercel.json`.
+- Tooling [D19]: pnpm, strict TypeScript, Vitest for unit and route tests, Playwright for browser tests, ESLint, Prettier and esbuild for the one browser script. There is no runtime dependency. The Vercel CLI deploys, and `scripts/dev-server.mjs` serves the page and the route locally without a login.
+- Address [D22]: the free `vercel.app` address first. Vercel says such domains can be blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. [S19]
 
-**Database.** None in the first release. If one is needed later, it is Cloudflare D1 on the same account. A 15-minute collector would add about 770 rows a day per feed, under 1% of the free plan’s daily writes, and roughly 20 MB a year against a 500 MB limit per database. [D13, S16]
+**Database.** None in the first release. If one is needed later, the plan was Cloudflare D1 (S16), and the choice is reopened with D7 or D9. A 15-minute collector would add about 770 rows a day per feed, under 1% of the free plan’s daily writes, and roughly 20 MB a year against a 500 MB limit per database. [D13, S16]
 
 **Bus data.** The My bus section calls the KMB and Long Win feed from the browser. The feed allows cross-origin requests, so no server route is involved. [D18, S17]
 
@@ -291,10 +291,11 @@ Reviewed on 15 December 2026 and re-verified on 16 December 2026. The links belo
 | S12 | [DATA.GOV.HK terms](https://data.gov.hk/en/terms-and-conditions) | Credit the provider and platform. Preserve the rights acknowledgement in app views and exports. |
 | S13 | [Futian](https://www.immd.gov.hk/publications/a_report_2024/en/chapter3.html) · [Liantang](https://www.devb.gov.hk/en/sdev/press/index_id_10317.html) | Official names for the Shenzhen counterparts of LSC and HYW. |
 | S14 | [Archive download](https://data.gov.hk/en/help/api-spec) | `get-file` returns a stored version, or a zip for a month or a date. 989 versions per feed were listed for 1 June–15 December 2026. Timestamps are Hong Kong time. |
-| S15 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Static assets billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) | Free plan: 100,000 requests a day and 10 ms of CPU time per request. Requests to static assets are free and unlimited. Server-side rendering typically uses 10–20 ms of CPU. Read on 16 December 2026 through a documentation index. |
+| S15 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Static assets billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) | Free plan: 100,000 requests a day and 10 ms of CPU time per request. Requests to static assets are free and unlimited. Server-side rendering typically uses 10–20 ms of CPU. Read on 16 December 2026 through a documentation index. Used for the Cloudflare host until D24. |
 | S16 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) | Free plan: 10 databases of 500 MB each, 5 GB per account, 5 million rows read and 100,000 rows written a day, 7 days of Time Travel. Read on 16 December 2026 through a documentation index. Deferred with D13. |
 | S17 | [KMB and Long Win arrival data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb) · [B10 route notice](https://www.td.gov.hk/filemanager/en/content_13/TA_Introduction%20of%20KMB%20B10%20wef%2020261012_v1_CN.pdf) | `https://data.etabus.gov.hk/v1/transport/kmb/route-eta/B10/1` needs no key and allows browser access. It returns a timestamp to the second for three buses at each stop, with a “Scheduled Bus” remark. The catalogue says the data updates every minute. B10 is a KMB route from Kwai Tsui Estate to Huanggang Port, running 06:00–00:30 since 12 October 2026. The feed lists four stops towards the port and five away from it, two of them at Tai Lam Tunnel BBI. The feed’s route list held 771 route numbers on 16 December 2026. It includes some Long Win routes and not others: A11 is absent, and its arrival request returns an empty list. No official dataset measures how full a bus or a stop is. Checked on 16 December 2026. |
-| S18 | [GreatFire: workers.dev in mainland China](https://en.greatfire.org/domain/workers.dev) | GreatFire reports every workers.dev address it could reach a verdict on, 236 of them, as blocked in mainland China, from 2,278 tests since 2019. The most recent test was on 12 December 2026. Read on 16 December 2026 from a search result’s excerpt, not from the page. |
+| S18 | [GreatFire: workers.dev in mainland China](https://en.greatfire.org/domain/workers.dev) | GreatFire reports every workers.dev address it could reach a verdict on, 236 of them, as blocked in mainland China, from 2,278 tests since 2019. The most recent test was on 12 December 2026. Read on 16 December 2026 from a search result’s excerpt, not from the page. Used for D22 until D24. |
+| S19 | [Vercel regions](https://vercel.com/docs/regions) | 19 compute regions. Functions default to `iad1`, and a Hobby project can pick one region; `hkg1` is Hong Kong. Vercel has no points of presence in mainland China and says `.vercel.app` domains can be blocked there; a custom domain is less likely to be blocked. Read on 16 December 2026. |
 
 ### Reproducing the traffic figures
 
@@ -304,7 +305,7 @@ Read the English CSV using day-month-year dates. Select the six names in A2, bot
 
 ## 10  Decision log
 
-D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. D19–D22 come from the build plan the owner approved on 16 December 2026. D23 records the owner’s choice of the plain page over Next.js. No decision is open.
+D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. D19–D22 come from the build plan the owner approved on 16 December 2026. D23 records the owner’s choice of the plain page over Next.js. D24 records the owner’s choice of Vercel on 16 December 2026, after Cloudflare’s edge could not run any Worker on the account. No decision is open.
 
 | ID | Decision | Outcome | Where |
 |---|---|---|---|
@@ -319,18 +320,19 @@ D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”
 | D9 | Build the History view? | Deferred. | A2 |
 | D10 | Keep the forecast and alert experiments? | Closed. Seven Busy days in six months cannot give 50 positive held-out examples. | - |
 | D11 | What are the launch tests? | The 12-person study and the timed comparison are dropped. Eleven of the tests cover the crossing cards and four cover the bus section, the self-use log and the stop condition remain. | 08 |
-| D12 | Host and stack | Cloudflare Workers on the free plan: a static page and one TypeScript route, with no web framework. | 07 |
-| D13 | Database | None in the first release. If one is needed later, it is Cloudflare D1. | 07 |
+| D12 | Host and stack | Vercel on the Hobby plan: a static page and one TypeScript function, with no web framework. Cloudflare Workers until D24. | 07 |
+| D13 | Database | None in the first release. If one is needed later, the database is chosen then; Cloudflare D1 was the plan under the first host. | 07 |
 | D14 | Show the provider’s rebuild time and warn when the file has not been rebuilt for 30 minutes? | Yes. The 30 minutes stays provisional until a week of use confirms the rebuild cadence. | 06 |
 | D15 | Add an Update button? | Yes. It fetches at once, bypassing the cache, with one provider request at most every 10 seconds. | 05, 06 |
 | D16 | Make the board installable on the home screen? | Deferred by the owner on 16 December 2026. It stays a website. | - |
 | D17 | Name the card 皇崗口岸? | Yes. The label is “Huanggang · 皇崗口岸”. The data key stays HGP. | 03 |
 | D18 | Add a “My bus” section with KMB arrival times, B10 by default? | Yes. B10 is the owner’s route. KMB and Long Win routes only; other operators come later. | 04, 06, 07 |
 | D19 | Build tooling | pnpm, strict TypeScript, Vitest for unit and route tests, Playwright for browser tests, ESLint, Prettier and esbuild for the one browser script. No runtime dependency. | 07 |
-| D20 | Reading route and cache | `GET /api/reading` returns a `success` envelope whose `data` holds every crossing in both directions with `checked_at`, a null `source_at` and `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the Worker’s own memory, so it is shared only where the Worker runs. Switching direction needs no new request. | 07 |
+| D20 | Reading route and cache | `GET /api/reading` returns a `success` envelope whose `data` holds every crossing in both directions with `checked_at`, a null `source_at` and `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the memory of the function instance, so it is shared only where that instance runs. Switching direction needs no new request. | 07 |
 | D21 | Page look | A transit departure board: one large status word per card, times in tabular figures, and colour only for status, always with words. | 04 |
-| D22 | Address | The free `workers.dev` address first. It is reported blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. | 07, S18 |
-| D23 | Use Next.js? | Not in the first release. On the free plan it fits only as a static export, which cannot hold the reading route. Revisit when the board grows to several pages. | 07 |
+| D22 | Address | The free `vercel.app` address first: `across-yet.vercel.app`. Vercel says such domains can be blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. | 07, S19 |
+| D23 | Use Next.js? | Not in the first release: the owner chose the plain page on 16 December 2026. Revisit when the board grows to several pages. | 07 |
+| D24 | Stay on Cloudflare Workers or move to Vercel? | Move to Vercel, decided by the owner on 16 December 2026. Every request to any Worker on the Cloudflare account, hello world included, answered error 1101 before the code ran, and the cause was on Cloudflare’s side. The handler’s logic, the tests and the page are unchanged. `api/reading.ts` hands Vercel the handler, `vercel.json` holds the response headers and the Hong Kong region, and Wrangler is gone. The board is live at `across-yet.vercel.app` since 16 December 2026, 19:58 CST, and the page and the route answered there. Whether Vercel’s own request logs record query strings was not checked. | 07, S19 |
 
 ## 11  Deferred designs
 

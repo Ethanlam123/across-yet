@@ -1,5 +1,5 @@
-import type { Reading } from '../shared/queue.ts'
-import { fetchReading, FeedUnavailable } from './reading.ts'
+import type { Reading } from '../shared/queue.js'
+import { fetchReading, FeedUnavailable } from './reading.js'
 
 /** One successful fetch is shared for this long. */
 export const CACHE_MS = 60_000
@@ -13,7 +13,7 @@ interface CacheState {
   readonly inflight: Promise<Reading> | null
 }
 
-// Lives in this Worker's memory: shared where the Worker runs, and nowhere else. Enough for one traveller (PRD D20).
+// Lives in the memory of the function instance: shared where that instance runs, and nowhere else. Enough for one traveller (PRD D20).
 let state: CacheState = {
   reading: null,
   fetchedAt: 0,

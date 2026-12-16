@@ -2,7 +2,7 @@
  * Reading the Immigration Department's resident queue feed (PRD section 06).
  * Each crossing is read on its own, so one bad entry never blanks the board.
  */
-import { isInteger, isRecord } from './guards.ts'
+import { isInteger, isRecord } from './guards.js'
 
 /** The nine codes in the department's data dictionary. LMC and HZM are not on the board. */
 export const DICTIONARY_CODES: readonly string[] = [
