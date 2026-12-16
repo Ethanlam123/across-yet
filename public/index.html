@@ -12,7 +12,7 @@
     <title>Across yet: Hong Kong and Shenzhen crossings</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230a4d8c'/%3E%3Cpath d='M7 16h16m-6-6 6 6-6 6' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%23ff4fa3' stroke='%23000' stroke-width='4'/%3E%3Cpath d='M7 16h16m-6-6 6 6-6 6' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/app.css" />
     <noscript>
@@ -87,11 +87,13 @@
       </header>
 
       <p class="clock-row">
-        <span class="clock-label" data-copy="lastChecked">Last checked</span>
-        <span class="clock-time"
-          ><time class="clock" id="clock">--:--:--</time>
-          <span class="clock-zone">HKT</span></span
-        >
+        <span class="chop">
+          <span class="clock-label" data-copy="lastChecked">Last checked</span>
+          <span class="clock-time"
+            ><time class="clock" id="clock">--:--:--</time>
+            <span class="clock-zone">HKT</span></span
+          >
+        </span>
         <button type="button" class="button" id="update">Update</button>
       </p>
 

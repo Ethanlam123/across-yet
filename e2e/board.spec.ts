@@ -992,22 +992,68 @@ test('the page has no accessibility violations', async ({ page }) => {
 })
 
 test('screenshots of the board at four widths', async ({ page }) => {
-  await mockReading(page, {
-    reply: () => reading({ LWS: [0, 0], LSC: [1, 1] }, 12),
-  })
+  let queues: Queues = { LWS: [0, 0], LSC: [1, 1] }
+  let minutes = 12
+  const feed: ReadingMock = { reply: () => reading(queues, minutes) }
+  await mockReading(page, feed)
   await mockKmb(page)
-  for (const width of [320, 768, 1024, 1440]) {
+  const shoot = async (name: string, width: number) => {
+    // The bus list is held to a reserved height, so its times must have landed before the picture.
+    await expect(page.locator('.stop').first()).toBeVisible()
     await page.setViewportSize({ width, height: 900 })
+    await page.screenshot({
+      path: `test-results/screens/${name}-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    })
+  }
+  for (const width of [320, 768, 1024, 1440]) {
     await open(page, '10:52:04')
     await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
       'data-band',
       'busy',
     )
-    await expect(page.locator('.stop').first()).toBeVisible()
-    await page.screenshot({
-      path: `test-results/screens/board-${width}.png`,
-      fullPage: true,
-      animations: 'disabled',
-    })
+    await shoot('board', width)
   }
+
+  // Each state below is a new page, because a reading is fetched on load.
+  // The long states and both warnings: no long word may be cut.
+  queues = { LWS: [4, 4], LSC: [99, 99] }
+  minutes = 45
+  await open(page, '10:52:04')
+  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute(
+    'data-band',
+    'maintenance',
+  )
+  await shoot('long', 320)
+  await shoot('long', 1440)
+
+  // The language is switched once here and saved, so the three states that follow are in Chinese.
+  await page.getByRole('button', { name: '繁體中文' }).click()
+
+  // The fullest band and a crossing with no reading.
+  queues = { LWS: [2, 2], LSC: null }
+  minutes = 12
+  await open(page, '10:52:04')
+  await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+    'data-band',
+    'unavailable',
+  )
+  await shoot('bands', 320)
+  await shoot('bands', 1440)
+
+  // Both crossings closed for the night, although the feed still reports a band for each.
+  queues = { LWS: [2, 2], LSC: [0, 0] }
+  await open(page, '00:30:00')
+  await expect(hoursOf(page, 'Lo Wu')).toContainText('06:30')
+  await shoot('closed', 320)
+  await shoot('closed', 1440)
+
+  // The feed cannot be reached: the banner, and no band anywhere.
+  feed.status = 503
+  feed.reply = () => ({ success: false, error: 'feed_unavailable' })
+  await open(page, '10:52:04')
+  await expect(page.locator('#banner')).toBeVisible()
+  await shoot('failed', 320)
+  await shoot('failed', 1440)
 })
