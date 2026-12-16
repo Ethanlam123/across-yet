@@ -224,7 +224,7 @@ The dictionary’s own wording is “System Under Maintenance” and “Non Serv
 - The feed sends no `Access-Control-Allow-Origin` header, so a browser cannot read it directly. One server-side route fetches the resident feed when a page or a reading is requested, with a 10-second timeout.
 - One successful fetch is cached and shared for at most 60 seconds. Nothing is stored beyond that. There is no schedule, no collector, no database and no board API in the first release. [D7, D9]
 - The service record (section 03) is one data file in the repository. A change ships with a deploy.
-- The page sets a Content-Security-Policy with no third-party scripts, sets standard security headers and uses no cookies. It collects no analytics, no location and no personal trip history. Query strings are not logged.
+- The page sets a Content-Security-Policy with no third-party scripts, sets standard security headers and uses no cookies. It collects no analytics, no location and no personal trip history. The board’s own code logs no query strings; whether Vercel’s request logs record them was not checked. [D24]
 - The page credits the provider and DATA.GOV.HK as the terms require. [S12]
 
 **Host and stack.** [D12, D19, D24, S19]

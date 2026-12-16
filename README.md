@@ -28,7 +28,7 @@ The requirements, the evidence behind them and every decision are in [HK-SZ-Cros
 
 ## Deploy
 
-The board lives at [across-yet.vercel.app](https://across-yet.vercel.app). Run `pnpm exec vercel login` once, then `pnpm run deploy`. Vercel builds the page and runs the route in its Hong Kong region. For a preview address instead, run `pnpm exec vercel deploy` without `--prod`.
+The board lives at [across-yet.vercel.app](https://across-yet.vercel.app). Run `pnpm exec vercel login` once, then `pnpm exec vercel link --yes --project across-yet` once in each checkout, then `pnpm run deploy`. Vercel builds the page and runs the route in its Hong Kong region. For a preview address instead, run `pnpm exec vercel deploy` without `--prod`.
 
 Vercel keeps import paths as written, so the files behind the route (`api/reading.ts` and `src/worker/`) import each other with a `.js` extension although they are `.ts`. The browser script keeps `.ts`, because esbuild bundles it.
 

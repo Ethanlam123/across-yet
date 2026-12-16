@@ -45,8 +45,8 @@ async function staticFile(pathname) {
 }
 
 createServer(async (request, response) => {
-  const url = new URL(request.url, `http://localhost:${PORT}`)
   try {
+    const url = new URL(request.url, `http://localhost:${PORT}`)
     if (url.pathname === '/api/reading') {
       const answer = await handler.fetch(
         new Request(url, { method: request.method }),
