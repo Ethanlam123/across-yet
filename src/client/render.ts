@@ -1,14 +1,24 @@
 import type { Band } from '../shared/queue.ts'
+import { rebuiltStale } from '../shared/board.ts'
 import type { HoursStatus } from '../shared/hours.ts'
 import { formatMinute, hkClock } from '../shared/time.ts'
 import {
   CROSSINGS,
   LINKS,
   type BoardCode,
+  type Crossing,
   type Direction,
   type Lang,
 } from '../shared/service-record.ts'
-import { cardsFor, type Card, type ReadingState } from './board.ts'
+import {
+  cardsFor,
+  otherDirection,
+  stripFor,
+  type Brief,
+  type Card,
+  type ReadingState,
+  type StripItem,
+} from './board.ts'
 import type { BusState, Stop } from './bus.ts'
 import type { Model } from './controller.ts'
 import { el, icon, paint } from './dom.ts'
@@ -38,6 +48,7 @@ interface CardParts {
   readonly title: HTMLElement
   readonly status: HTMLElement
   readonly hours: HTMLElement
+  readonly other: HTMLElement
   readonly conflict: HTMLElement
   readonly warn: HTMLElement
   readonly provider: HTMLElement
@@ -73,10 +84,23 @@ function note(
   )
 }
 
+/** The board's two languages, the one on screen first. */
+function languages(lang: Lang): readonly [Lang, Lang] {
+  return lang === 'en' ? ['en', 'zh-HK'] : ['zh-HK', 'en']
+}
+
+/** A crossing's name, in English and then in Chinese. */
+function nameNode(crossing: Crossing): readonly (Node | string)[] {
+  return [
+    el('span', { attrs: { lang: 'en' }, text: crossing.nameEn }),
+    ' ',
+    el('span', { attrs: { lang: 'zh-HK' }, text: crossing.nameZh }),
+  ]
+}
+
 /** The status cell: a word in both languages and a shape, on the colour of its band. */
 function statusNode(band: Band, lang: Lang): Node {
-  const [first, second] =
-    lang === 'en' ? (['en', 'zh-HK'] as const) : (['zh-HK', 'en'] as const)
+  const [first, second] = languages(lang)
   return el(
     'div',
     { className: 'status', attrs: { 'data-band': band } },
@@ -118,6 +142,59 @@ function hoursNode(hours: HoursStatus, t: Text): Node {
     el('span', { className: 'hours-label', text: t('hoursToday') }),
     el('span', { className: 'hours-state', text: state }),
   )
+}
+
+/** A status in brief, small enough to sit in one line: a band in both languages, or the hours of a closed crossing. */
+function chipNode(brief: Brief, lang: Lang): Node {
+  if (brief.status === 'closed')
+    return el('span', {
+      className: 'status chip',
+      attrs: { 'data-band': 'closed' },
+      text: text(lang)('closedUntil', { time: formatMinute(brief.opensAt) }),
+    })
+  const { band } = brief
+  const [first, second] = languages(lang)
+  return el(
+    'span',
+    { className: 'status chip', attrs: { 'data-band': band } },
+    icon(band),
+    el('span', { attrs: { lang: first }, text: BAND[band][first] }),
+    ' ',
+    el('span', { attrs: { lang: second }, text: BAND[band][second] }),
+  )
+}
+
+/** A card's one line for the other direction. The direction is in words, so it is never read as the board's. */
+function otherNode(brief: Brief, direction: Direction, lang: Lang): Node {
+  return el(
+    'p',
+    { className: 'other-direction' },
+    el('span', {
+      className: 'other-label',
+      text: DIRECTION_NAME[otherDirection(direction)][lang],
+    }),
+    chipNode(brief, lang),
+  )
+}
+
+/**
+ * One crossing of the strip: its name, then its status for the board's direction. When the feed disagrees with the
+ * published hours, the same warning and link as on a card follow.
+ */
+function stripNode(item: StripItem, lang: Lang, t: Text): readonly Node[] {
+  const warning: readonly Node[] = item.conflict
+    ? [
+        note('conflict', t('conflict'), [
+          t('officialNotice'),
+          LINKS.controlPoints,
+        ]),
+      ]
+    : []
+  return [
+    el('span', { className: 'strip-name' }, ...nameNode(item.crossing)),
+    chipNode(item.brief, lang),
+    ...warning,
+  ]
 }
 
 function rebuildText(
@@ -226,15 +303,15 @@ function paintCard(
 ): void {
   const { crossing } = card
   part.article.dataset.closed = String(card.closed)
-  paint(
-    part.title,
-    lang,
-    el('span', { attrs: { lang: 'en' }, text: crossing.nameEn }),
-    ' ',
-    el('span', { attrs: { lang: 'zh-HK' }, text: crossing.nameZh }),
-  )
+  paint(part.title, lang, ...nameNode(crossing))
   paint(part.provider, lang, text(lang)('providerNote'))
   paintStatus(part, card, lang)
+  paint(
+    // The label names the other direction, so the key must carry the board's own.
+    part.other,
+    `${direction}|${JSON.stringify(card.other)}|${lang}`,
+    otherNode(card.other, direction, lang),
+  )
   paintRecord(part, card, lang, checkedAt, direction)
 }
 
@@ -337,6 +414,10 @@ export function createView(
   const update = one<HTMLButtonElement>('#update')
   const banner = one<HTMLElement>('#banner')
   const cardGrid = one<HTMLElement>('#cards')
+  const stripPanel = one<HTMLElement>('#strip-panel')
+  const stripTitle = one<HTMLElement>('#strip-title')
+  const stripNote = one<HTMLElement>('#strip-note')
+  const stripList = one<HTMLElement>('#strip')
   const busHeading = one<HTMLElement>('#bus-heading')
   const busBody = one<HTMLElement>('#bus-body')
   const busStatus = one<HTMLElement>('#bus-status')
@@ -355,6 +436,9 @@ export function createView(
   )
   const labels = root.querySelectorAll<HTMLElement>('[data-copy]')
   const groups = root.querySelectorAll<HTMLElement>('[data-label]')
+
+  // Only the script can fill the strip in, so the page keeps it out of sight until now.
+  stripPanel.hidden = false
 
   for (const button of directionButtons) {
     button.addEventListener('click', () =>
@@ -440,6 +524,7 @@ export function createView(
       const conflict = region('conflict')
       const status = region('status', true)
       const hours = region('hours', true)
+      const other = region('other', true)
       const warn = region('warn')
       const provider = el('p', { className: 'provider-note' })
       const checked = el('p', { className: 'card-checked' })
@@ -453,6 +538,7 @@ export function createView(
         conflict,
         status,
         hours,
+        other,
         warn,
         provider,
         checked,
@@ -465,6 +551,7 @@ export function createView(
         title,
         status,
         hours,
+        other,
         conflict,
         warn,
         provider,
@@ -514,6 +601,72 @@ export function createView(
     paintOptions(lang, settings.pins)
   }
 
+  let stripKey = ''
+  function paintStrip(model: Model, t: Text): void {
+    const { settings, reading, now } = model
+    const lang = settings.lang
+    const items = stripFor(settings, reading, now)
+    const key = ({ brief, conflict }: StripItem): string =>
+      `${conflict}|${JSON.stringify(brief)}|${lang}`
+    paint(
+      stripTitle,
+      `${lang}|${settings.direction}`,
+      t('otherCrossings', {
+        direction: DIRECTION_NAME[settings.direction][lang],
+      }),
+    )
+    // A card warns when the provider's file was already old. The strip shows bands from the same file.
+    const { rebuiltAt, stale } =
+      reading.status === 'ok'
+        ? {
+            rebuiltAt: reading.reading.rebuilt_at,
+            stale: rebuiltStale(
+              reading.reading.rebuilt_at,
+              reading.reading.checked_at,
+            ),
+          }
+        : { rebuiltAt: null, stale: false }
+    paint(
+      stripNote,
+      `${stale}|${lang}`,
+      stale
+        ? note(
+            'warn',
+            rebuiltAt === null
+              ? t('rebuiltUnknown')
+              : rebuildText(t, 'rebuiltStale', rebuiltAt),
+          )
+        : null,
+    )
+    const quiet = reading.status === 'loading'
+    const set = `${lang}|${quiet}|${items.map(({ crossing }) => crossing.code).join(',')}`
+    if (stripKey !== set) {
+      stripKey = set
+      // Each item is built with its content and becomes a polite region only once a reading has been
+      // shown, so nothing is read out on load. After that, only an item whose own status changes is repainted.
+      stripList.replaceChildren(
+        ...items.map((item) =>
+          el(
+            'li',
+            {
+              className: 'strip-item',
+              attrs: {
+                'aria-live': !quiet && 'polite',
+                'data-key': key(item),
+              },
+            },
+            ...stripNode(item, lang, t),
+          ),
+        ),
+      )
+    }
+    for (const [index, item] of items.entries()) {
+      const region = stripList.children[index]
+      if (region !== undefined)
+        paint(region, key(item), ...stripNode(item, lang, t))
+    }
+  }
+
   function paintBus(model: Model, t: Text): void {
     const { settings, bus, terminus } = model
     const lang = settings.lang
@@ -554,6 +707,7 @@ export function createView(
     }
     paintClock(reading, updating, t)
     paintCards(model)
+    paintStrip(model, t)
     // Do not overwrite the route while the traveller is typing it.
     if (
       document.activeElement !== routeInput &&

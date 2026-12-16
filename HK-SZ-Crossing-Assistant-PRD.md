@@ -1,8 +1,8 @@
 # Hong Kong–Shenzhen crossing assistant
 
-Product requirements document · Draft 2.2 · 16 December 2026 · Hong Kong time (UTC+8)
+Product requirements document · Draft 2.3 · 16 December 2026 · Hong Kong time (UTC+8)
 
-**What changed in this draft.** Draft 2.2 moves the host from Cloudflare Workers to Vercel: decision D24, the host bullets in section 07, source S19 and the wording of D12, D13, D20, D22 and D23. Draft 2.1 is commit `1720577`. It added the build decisions D19–D23, one bus test (T15) and three corrected bus-feed facts in section 06 and S17. Draft 2.0 is commit `cca3f56`. It made these changes on 16 December 2026. The owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
+**What changed in this draft.** Draft 2.3 adds all crossings at a glance and the other direction on each card, from data the page already receives: decision D25, the wording of section 04, requirements R16 and R17 and tests T16 and T17. Draft 2.2 moves the host from Cloudflare Workers to Vercel: decision D24, the host bullets in section 07, source S19 and the wording of D12, D13, D20, D22 and D23. Draft 2.1 is commit `1720577`. It added the build decisions D19–D23, one bus test (T15) and three corrected bus-feed facts in section 06 and S17. Draft 2.0 is commit `cca3f56`. It made these changes on 16 December 2026. The owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
 
 **Reading guide** · Purpose 01 · Evidence 02 · Crossings 03 · The board 04–05 · Rules 06 · Build 07 · Tests 08 · Sources 09 · Decisions 10 · Deferred designs 11
 
@@ -124,22 +124,31 @@ Hong Kong resident · 香港居民
 | HK immigration | Normal · 正常 | Normal · 正常 |
 | Last checked | 18:16:04 HKT | 18:16:04 HKT |
 | Hours today | 06:30–00:00 | 06:30–22:30 · Closes soon 即將關閉 |
+| To Hong Kong | Normal · 正常 | Normal · 正常 |
 
 > The provider does not publish when it assessed the queue. 實際評估時間未有提供。  
 > Normal usually means under 15 minutes for Hong Kong residents.
+
+**Other crossings · To Shenzhen**
+
+| Huanggang · 皇崗口岸 | Shenzhen Bay · 深圳灣 | Heung Yuen Wai · 香園圍 | Man Kam To · 文錦渡 |
+|---|---|---|---|
+| Normal · 正常 | Normal · 正常 | Normal · 正常 | Normal · 正常 |
 
 **Actions** · To Hong Kong · Update · Change crossings · Official information
 
 ### How the traveller uses the board
 
 1. **Start with the trip.** “To Shenzhen” reads departures from Hong Kong. “To Hong Kong” reads arrivals. Repeat the destination in words next to the arrow for screen readers.
-2. **Keep two crossings.** The default pair is Lo Wu and Lok Ma Chau Spur Line. Any two of the six can replace them. A crossing that closes stays in place as “Closed · opens 06:30”. It is never swapped silently.
+2. **Keep two crossings, and see the rest at a glance.** The default pair is Lo Wu and Lok Ma Chau Spur Line. Any two of the six can replace them. A crossing that closes stays in place as “Closed · opens 06:30”. It is never swapped silently. Each card carries one small line with the same crossing’s status for the other direction, and a strip under the cards lists the other four crossings with their status for the board’s direction.
 3. **Read the band with its limits.** The category comes first, with the check time and the note that the provider gives no assessment time. The general guidance sits in details.
 4. **Read the hours against the clock.** Each card says whether the crossing is open, when it closes and when it next opens. “Closes soon” appears inside 30 minutes of closing.
 5. **See a disagreement.** When the feed reports non-service hours inside the published hours, or a band outside them, the card says that the feed disagrees with the published hours and links to the official notice.
 6. **Check for yourself.** Each card links to the Immigration Department’s control-point page and to the Easy Boundary page for the current direction. The footer carries the open-data credit.
 7. **Come back or share.** The link carries the two crossings and the direction. Pins, direction and language are saved in the browser on this device. Nothing is stored on a server.
 8. **Read the bus times.** The My bus section follows the board’s direction. “To Shenzhen” shows the stops towards the port. “To Hong Kong” shows the stops away from it.
+
+**All crossings at a glance.** Under the two cards, a strip lists the four crossings that are not on the board, in the order of the “Change crossings” selectors. Its heading names the direction in words, “Other crossings · To Shenzhen”, because the direction switch is at the top of the page. Each line shows the crossing’s name and its status for the board’s direction, taken from the same reading and the same hours as the cards. A closed crossing says “Closed · opens 07:00” and never shows a band. Maintenance, non-service hours and a missing entry show what the cards show. A reading that conflicts with the published hours carries the card’s warning and official link, and when the provider’s file is old the strip carries the card’s warning too. Each card also carries one small line with the same crossing’s status for the other direction, labelled “To Hong Kong” or “To Shenzhen” so that it is not read as the board’s direction. Both follow a change of direction or of crossings without a reload, and after a failed reading neither keeps a band from an earlier one. Both use the data the page already receives, so no request is added. [D25]
 
 ### Small screens and weak connections
 
@@ -179,6 +188,8 @@ Every row is a release condition.
 | R13 | My bus | Under the two cards, the section lists the chosen route’s stops in order for the board’s direction, each with its next three arrival times. B10 is the default route. Any KMB or Long Win route number can replace it, and the choice is saved in the browser. A route the feed does not list says so and shows no times. [D18] |
 | R14 | Bus display rules | A time whose remark is “Scheduled Bus” carries a “scheduled” tag. A time already past is left out. The section shows the feed’s own data time. It never estimates a time and never says how full a bus or a stop is. |
 | R15 | Bus failure | When the feed cannot be fetched or its data time is more than 5 minutes old, the section says bus times are unavailable and shows nothing else. The crossing cards are not affected. |
+| R16 | Other crossings at a glance | Under the two cards, a strip lists the four crossings that are not on the board, in the order of the “Change crossings” selectors, each with its status for the board’s direction under a heading that names the direction. A closed crossing says “Closed · opens 07:00” and never shows a band. A missing entry shows Unavailable. A reading that conflicts with the published hours shows the card’s warning and official link, and an old provider file shows the card’s warning. No earlier status is reused after a failure. [D25] |
+| R17 | Other direction | Each card carries one small line with the same crossing’s status for the other direction, under a label that names that direction. It follows the same rules as the strip. [D25] |
 
 ## 06  How a reading becomes a label
 
@@ -262,10 +273,12 @@ Use a fixed Hong Kong clock and synthetic feeds. Treat a wrong direction, or a b
 | T13 | Bus feed fails. Then it returns a data time 6 minutes old. | The section says bus times are unavailable and shows nothing else, in both cases. The crossing cards still show their readings. |
 | T14 | Switch the board from To Shenzhen to To Hong Kong. | The section changes from the stops towards 皇崗口岸 to the stops towards Kwai Fong (Kwai Tsui Estate). |
 | T15 | Choose a route the feed does not list, such as A11. | The section says the route is not in the feed and shows no times. The crossing cards still show their readings. |
+| T16 | All six crossings in the feed. The four not on the board report a band, maintenance, non-service hours and a missing entry. Switch direction, move one of the four onto the board, then switch language. | The strip lists the other four crossings in the selectors’ order, each with its status for the board’s direction, under a heading that names the direction. The heading and the statuses follow the direction. The moved crossing leaves the strip and the crossing it replaced joins it, all on the same page. |
+| T17 | Lo Wu with different codes for the two directions. Then at 23:15, three crossings closed by their hours while the feed still reports a band for each. | Each card shows the same crossing’s status for the other direction under a label that names that direction, and the label changes with the board’s direction. In the strip and on the card’s line, a closed crossing says “Closed · opens 07:00” and never shows a band. |
 
 **Launch checks.** [D11]
 
-- All fifteen tests pass on every change to the mappings, the service record or the rules.
+- All seventeen tests pass on every change to the mappings, the service record or the rules.
 - A self-use log covers the holiday period: what the board showed, what the official pages said, and every disagreement. It also notes the feed’s `Last-Modified` at each use, to confirm or change the 30-minute figure, and how close the bus times were to the buses that came.
 - When the feed fails, the page still shows hours and links.
 
@@ -305,7 +318,7 @@ Read the English CSV using day-month-year dates. Select the six names in A2, bot
 
 ## 10  Decision log
 
-D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. D19–D22 come from the build plan the owner approved on 16 December 2026. D23 records the owner’s choice of the plain page over Next.js. D24 records the owner’s choice of Vercel on 16 December 2026, after Cloudflare’s edge could not run any Worker on the account. No decision is open.
+D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. D19–D22 come from the build plan the owner approved on 16 December 2026. D23 records the owner’s choice of the plain page over Next.js. D24 records the owner’s choice of Vercel on 16 December 2026, after Cloudflare’s edge could not run any Worker on the account. D25 records the owner’s decision of the same day to show all crossings at a glance and the other direction on each card. No decision is open.
 
 | ID | Decision | Outcome | Where |
 |---|---|---|---|
@@ -319,7 +332,7 @@ D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”
 | D8 | Offer the visitor group? | Not in the first release. The two feeds differed only inside four Busy periods in six months. | 06 |
 | D9 | Build the History view? | Deferred. | A2 |
 | D10 | Keep the forecast and alert experiments? | Closed. Seven Busy days in six months cannot give 50 positive held-out examples. | - |
-| D11 | What are the launch tests? | The 12-person study and the timed comparison are dropped. Eleven of the tests cover the crossing cards and four cover the bus section, the self-use log and the stop condition remain. | 08 |
+| D11 | What are the launch tests? | The 12-person study and the timed comparison are dropped. Thirteen of the tests cover the crossing cards and four cover the bus section, the self-use log and the stop condition remain. | 08 |
 | D12 | Host and stack | Vercel on the Hobby plan: a static page and one TypeScript function, with no web framework. Cloudflare Workers until D24. | 07 |
 | D13 | Database | None in the first release. If one is needed later, the database is chosen then; Cloudflare D1 was the plan under the first host. | 07 |
 | D14 | Show the provider’s rebuild time and warn when the file has not been rebuilt for 30 minutes? | Yes. The 30 minutes stays provisional until a week of use confirms the rebuild cadence. | 06 |
@@ -333,6 +346,7 @@ D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”
 | D22 | Address | The free `vercel.app` address first: `across-yet.vercel.app`. Vercel says such domains can be blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. | 07, S19 |
 | D23 | Use Next.js? | Not in the first release: the owner chose the plain page on 16 December 2026. Revisit when the board grows to several pages. | 07 |
 | D24 | Stay on Cloudflare Workers or move to Vercel? | Move to Vercel, decided by the owner on 16 December 2026. Every request to any Worker on the Cloudflare account, hello world included, answered error 1101 before the code ran, and the cause was on Cloudflare’s side. The handler’s logic, the tests and the page are unchanged. `api/reading.ts` hands Vercel the handler, `vercel.json` holds the response headers and the Hong Kong region, and Wrangler is gone. The board is live at `across-yet.vercel.app` since 16 December 2026, 19:58 CST, and the page and the route answered there. Whether Vercel’s own request logs record query strings was not checked. | 07, S19 |
+| D25 | Show all crossings at a glance, and the other direction on each card? | Yes, decided by the owner on 16 December 2026. A strip under the two cards lists the other four crossings with their status for the board’s direction, under a heading that names the direction. Each card carries one small line with the same crossing’s status for the other direction, labelled in words. Both use the data the page already receives, because the reading route returns every crossing in both directions, so no request is added. A closed crossing shows when it next opens and never a band. | 04, 08 |
 
 ## 11  Deferred designs
 

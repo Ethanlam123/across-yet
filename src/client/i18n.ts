@@ -133,6 +133,10 @@ export const STRINGS = {
     'zh-HK': '九巴及龍運到站時間：運輸署開放數據。',
   },
   changeCrossings: { en: 'Change crossings', 'zh-HK': '更改管制站' },
+  otherCrossings: {
+    en: 'Other crossings · {direction}',
+    'zh-HK': '其他管制站 · {direction}',
+  },
   firstCrossing: { en: 'First crossing', 'zh-HK': '第一個管制站' },
   secondCrossing: { en: 'Second crossing', 'zh-HK': '第二個管制站' },
   clear: { en: 'Clear settings', 'zh-HK': '清除設定' },

@@ -217,8 +217,14 @@ test.beforeEach(async ({ page }) => {
 
 const card = (page: Page, name: string) =>
   page.getByRole('article', { name: new RegExp(name) })
-const bandOf = (page: Page, name: string) => card(page, name).locator('.status')
+// The card's large status cell. The small chip on the line for the other direction shares its class.
+const bandOf = (page: Page, name: string) =>
+  card(page, name).locator('.status:not(.chip)')
 const hoursOf = (page: Page, name: string) => card(page, name).locator('.hours')
+const otherOf = (page: Page, name: string) =>
+  card(page, name).locator('.other-direction')
+const stripItem = (page: Page, name: string) =>
+  page.locator('#strip .strip-item').filter({ hasText: name })
 
 test.describe('the crossing cards', () => {
   test('T01 reads departures for To Shenzhen and arrivals for To Hong Kong, and a late first answer changes nothing', async ({
@@ -476,12 +482,16 @@ test.describe('the crossing cards', () => {
     await mockReading(page, { reply: () => reading({ LWS: [0, 0] }, minutes) })
     await open(page)
     const loWu = card(page, 'Lo Wu')
+    const stripNote = page.locator('#strip-note')
 
     await expect(loWu).not.toContainText('has not been rebuilt')
+    await expect(stripNote).toBeEmpty()
 
     minutes = 30
     await page.reload()
     await expect(loWu).toContainText('has not been rebuilt since 17:46')
+    // The strip shows bands from the same file, so it carries the same warning.
+    await expect(stripNote).toContainText('has not been rebuilt since 17:46')
 
     minutes = 45
     await page.reload()
@@ -516,6 +526,223 @@ test.describe('the crossing cards', () => {
     const fresh = urls.filter((url) => url.includes('fresh=1'))
     expect(fresh).toHaveLength(2)
     expect(urls[0]).not.toContain('fresh=1')
+  })
+
+  test('T16 lists the other crossings with their status, and follows a change of direction or of crossings', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      reply: () =>
+        reading({
+          LWS: [0, 0],
+          LSC: [0, 0],
+          HGP: [2, 0],
+          SBC: [4, 4],
+          HYW: [99, 99],
+          MKT: null,
+        }),
+    })
+    await open(page, '12:00:00')
+    // Lost by a reload, so it proves that every change below happened on this page.
+    await page.evaluate(() => document.body.classList.add('same-page'))
+
+    const items = page.locator('#strip .strip-item')
+    await expect(items).toHaveText([
+      /Huanggang/,
+      /Shenzhen Bay/,
+      /Heung Yuen Wai/,
+      /Man Kam To/,
+    ])
+    await expect(page.locator('#strip-title')).toHaveText(
+      'Other crossings · To Shenzhen',
+    )
+    const cases: readonly [string, string, RegExp][] = [
+      ['Huanggang', 'normal', /Normal/],
+      ['Shenzhen Bay', 'maintenance', /System under maintenance/],
+      ['Heung Yuen Wai', 'non-service', /Non service hours/],
+      ['Man Kam To', 'unavailable', /Unavailable/],
+    ]
+    for (const [name, band, words] of cases) {
+      const chip = stripItem(page, name).locator('.chip')
+      await expect(chip).toHaveAttribute('data-band', band)
+      await expect(chip).toContainText(words)
+    }
+    // Non-service hours while Heung Yuen Wai is open disagree with its published hours, as on a card.
+    const disagreement = page.locator('#strip .strip-item .conflict')
+    await expect(disagreement).toHaveCount(1)
+    await expect(
+      stripItem(page, 'Heung Yuen Wai').locator('.conflict'),
+    ).toContainText('disagrees with the published hours')
+    await expect(disagreement.locator('a')).toHaveAttribute(
+      'href',
+      /immd\.gov\.hk/,
+    )
+
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await expect(page.locator('#strip-title')).toHaveText(
+      'Other crossings · To Hong Kong',
+    )
+    await expect(stripItem(page, 'Huanggang').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+
+    await page.getByLabel('First crossing').selectOption('HGP')
+    await expect(items).toHaveText([
+      /Lo Wu/,
+      /Shenzhen Bay/,
+      /Heung Yuen Wai/,
+      /Man Kam To/,
+    ])
+    await expect(card(page, 'Huanggang')).toBeVisible()
+
+    await page.getByRole('button', { name: '繁體中文' }).click()
+    await expect(page.locator('#strip-title')).toHaveText('其他管制站 · 往香港')
+    await expect(page.locator('body')).toHaveClass(/same-page/)
+  })
+
+  test('T17 shows each crossing’s status for the other direction on its card, and never a band for a closed crossing', async ({
+    page,
+  }) => {
+    let queues: Queues = { LWS: [2, 0], LSC: [0, 1], HYW: [0, 0], MKT: [1, 1] }
+    await mockReading(page, { reply: () => reading(queues) })
+    await open(page, '12:00:00')
+
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    await expect(otherOf(page, 'Lo Wu')).toContainText('To Hong Kong')
+    await expect(otherOf(page, 'Lo Wu').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    await expect(otherOf(page, 'Lok Ma Chau').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    await expect(otherOf(page, 'Lo Wu')).toContainText('To Shenzhen')
+    await expect(otherOf(page, 'Lo Wu').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+
+    // With the same code both ways the status cannot change, so the label alone must follow the board.
+    queues = { ...queues, LWS: [0, 0] }
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    await page.getByRole('button', { name: /To Shenzhen/ }).click()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    await expect(otherOf(page, 'Lo Wu')).toContainText('To Hong Kong')
+    await expect(otherOf(page, 'Lo Wu').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+
+    // At 23:15 three crossings are closed by their hours, yet the feed reports a band for each.
+    await page.clock.fastForward('11:15:00')
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('opens 06:30')
+    await expect(otherOf(page, 'Lok Ma Chau')).toContainText('opens 06:30')
+    await expect(otherOf(page, 'Lok Ma Chau')).not.toContainText('Busy')
+    await expect(otherOf(page, 'Lok Ma Chau').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'closed',
+    )
+    for (const name of ['Heung Yuen Wai', 'Man Kam To']) {
+      const item = stripItem(page, name)
+      await expect(item.locator('.chip')).toHaveAttribute('data-band', 'closed')
+      await expect(item).toContainText('opens 07:00')
+      await expect(item).not.toContainText('Normal')
+      await expect(item).not.toContainText('Busy')
+    }
+  })
+
+  test('the strip and the other-direction line never show a band from an earlier reading once the feed fails', async ({
+    page,
+  }) => {
+    let status = 200
+    // Read on every request, so the failure below is really served with a 503.
+    const feed = {
+      get status(): number {
+        return status
+      },
+      reply: () =>
+        status === 200
+          ? reading({ LWS: [0, 0], HGP: [1, 1] })
+          : { success: false, error: 'feed_unavailable' },
+    }
+    await mockReading(page, feed)
+    await open(page)
+    const huanggang = stripItem(page, 'Huanggang').locator('.chip')
+    await expect(huanggang).toHaveAttribute('data-band', 'busy')
+    await expect(otherOf(page, 'Lo Wu').locator('.chip')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+
+    status = 503
+    await page.getByRole('button', { name: 'Update' }).click()
+
+    await expect(page.locator('#banner')).toBeVisible()
+    await expect(huanggang).toHaveAttribute('data-band', 'unavailable')
+    await expect(stripItem(page, 'Huanggang')).not.toContainText('Busy')
+    await expect(otherOf(page, 'Lo Wu')).toContainText('Unavailable')
+    // Every crossing is open at this hour, so none may say anything but Unavailable.
+    await expect(
+      page.locator('#strip .chip:not([data-band="unavailable"])'),
+    ).toHaveCount(0)
+    await expect(
+      page.locator('.other-direction .chip:not([data-band="unavailable"])'),
+    ).toHaveCount(0)
+  })
+
+  test('the strip is not repainted, so not announced, when a new reading changes nothing', async ({
+    page,
+  }) => {
+    let readings = 0
+    let queues: Queues = { LWS: [0, 0], HGP: [1, 1] }
+    await mockReading(page, {
+      firstDelayMs: 1500,
+      reply: () => {
+        const body = reading(queues)
+        return {
+          ...body,
+          data: {
+            ...body.data,
+            checked_at:
+              readings++ === 0
+                ? '2026-12-16T10:16:04Z'
+                : '2026-12-16T10:16:49Z',
+          },
+        }
+      },
+    })
+    await open(page)
+
+    // While the first reading is on its way, the strip is no live region, so it is not read out.
+    const items = page.locator('#strip .strip-item')
+    await expect(items).toHaveCount(4)
+    await expect(items.first()).not.toHaveAttribute('aria-live', 'polite')
+
+    const chip = stripItem(page, 'Huanggang').locator('.chip')
+    await expect(chip).toHaveAttribute('data-band', 'busy')
+    await expect(items.first()).toHaveAttribute('aria-live', 'polite')
+    const shown = await chip.elementHandle()
+    expect(shown).not.toBeNull()
+
+    // The board asks again 45 seconds later. The check time moves, so the new reading was shown.
+    await page.clock.fastForward('00:45')
+    await expect(page.locator('#clock')).toHaveText('18:16:49')
+    expect(await shown?.evaluate((node) => node.isConnected)).toBe(true)
+
+    // A status that does change replaces the node, which a screen reader then announces.
+    queues = { LWS: [0, 0], HGP: [2, 2] }
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(chip).toHaveAttribute('data-band', 'very-busy')
+    expect(await shown?.evaluate((node) => node.isConnected)).toBe(false)
   })
 
   test('the feed-failure banner speaks the chosen language', async ({
@@ -720,12 +947,24 @@ test.describe('My bus', () => {
 })
 
 test('the page has no accessibility violations', async ({ page }) => {
+  // Every kind of status is on the page: on the cards, on their line for the other direction and in the strip.
   await mockReading(page, {
-    reply: () => reading({ LWS: [1, 1], LSC: [99, 99] }),
+    reply: () =>
+      reading({
+        LWS: [0, 1],
+        LSC: [99, 99],
+        HGP: [2, 2],
+        SBC: [4, 4],
+        HYW: [0, 0],
+        MKT: null,
+      }),
   })
   await open(page, '22:00:00')
 
   await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'busy')
+  await expect(
+    stripItem(page, 'Heung Yuen Wai').locator('.chip'),
+  ).toHaveAttribute('data-band', 'closed')
   const { AxeBuilder } = await import('@axe-core/playwright')
   const results = await new AxeBuilder({ page }).analyze()
   expect(results.violations.map(({ id }) => id)).toEqual([])

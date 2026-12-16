@@ -446,6 +446,102 @@ a {
   color: var(--ink-soft);
 }
 
+/*
+ * A status in brief, in both languages: the same band as the cell above it, in one small line.
+ * The words may wrap inside the cell, so the line holds at 200% text zoom.
+ */
+.chip {
+  flex-wrap: wrap;
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.chip svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* A closed crossing has no band, so it has the dashed line of a closed card instead of a status colour. */
+.chip[data-band='closed'] {
+  color: var(--ink-soft);
+  background-color: var(--board);
+  background-image: none;
+  border: 1px dashed var(--line);
+}
+
+/* On a card: the same crossing for the other direction, named in words beside its status. */
+.other-direction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
+  font-size: var(--text-small);
+}
+
+.other-label {
+  min-width: 0;
+  color: var(--ink-soft);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The strip under the cards: every other crossing, its name and then its status. */
+.strip-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strip-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.strip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A warning inside a strip item takes its own line, under the name and the status. */
+.strip-item .note {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+
+/* From tablet width the strip is a grid, and each crossing's status sits under its name. */
+@media (min-width: 30rem) {
+  .strip-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-5);
+  }
+
+  .strip-item {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 64rem) {
+  .strip-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .provider-note {
   margin: var(--space-2) 0 0;
   padding: 0 var(--space-4) var(--space-3);

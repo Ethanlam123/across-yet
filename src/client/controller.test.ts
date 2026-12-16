@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Direction } from '../shared/service-record.ts'
 import type { Reading } from '../shared/queue.ts'
 import type { ResolvedRoute } from './bus.ts'
+import { cardsFor, stripFor, type Brief } from './board.ts'
 import { createBoard, type BoardSources } from './controller.ts'
 import {
   BUS_ROUTE_KEY,
@@ -50,6 +51,7 @@ const TIMES = {
   data: [arrival('10:53:00'), arrival('10:58:00')],
 }
 const LOADING = { status: 'loading' }
+const UNAVAILABLE: Brief = { status: 'band', band: 'unavailable' }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -180,6 +182,47 @@ describe('the reading', () => {
     await second
 
     expect(board.model().reading.status).toBe('ok')
+  })
+})
+
+describe('the strip and the other-direction line', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('shows nothing from an earlier reading once the route answers with an error', async () => {
+    let failing = false
+    const { board } = setup({
+      loadReading: async () =>
+        failing
+          ? null
+          : {
+              ...READING,
+              crossings: {
+                ...READING.crossings,
+                HGP: { arrQueue: 1, depQueue: 1 },
+              },
+            },
+    })
+    /** Every status in brief on the page: the strip's items, then each card's line for the other direction. */
+    const shown = (): readonly Brief[] => {
+      const { settings, reading, now } = board.model()
+      return [
+        ...stripFor(settings, reading, now).map(({ brief }) => brief),
+        ...cardsFor(settings, reading, now).map(({ other }) => other),
+      ]
+    }
+
+    await board.refresh()
+    expect(shown()[0]).toEqual({ status: 'band', band: 'busy' })
+
+    failing = true
+    await board.refresh()
+
+    // Every crossing is open at this hour, so each one must say Unavailable.
+    expect(shown()).toEqual(Array<Brief>(6).fill(UNAVAILABLE))
   })
 })
 
