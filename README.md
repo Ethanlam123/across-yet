@@ -26,6 +26,8 @@ The requirements, the evidence behind them and every decision are in [HK-SZ-Cros
 | `pnpm test:e2e` | Browser tests: all of them in Chromium, the smoke test in Firefox and WebKit. |
 | `pnpm run deploy` | Deploy to Vercel and publish to the project's live address. Vercel builds the page itself. |
 
+GitHub Actions runs the type check, lint, format check, unit tests with coverage and the browser tests on every push and pull request. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
 ## Deploy
 
 The board lives at [across-yet.vercel.app](https://across-yet.vercel.app). Run `pnpm exec vercel login` once, then `pnpm exec vercel link --yes --project across-yet` once in each checkout, then `pnpm run deploy`. Vercel builds the page and runs the route in its Hong Kong region. For a preview address instead, run `pnpm exec vercel deploy` without `--prod`.
