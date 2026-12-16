@@ -1,0 +1,753 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/**
+ * The board in a real browser. The Immigration Department feed is answered at /api/reading,
+ * the KMB feed at its own address, and the clock is fixed to Hong Kong time. Nothing leaves the machine.
+ */
+
+type Queues = Record<string, readonly [number, number] | null>
+
+const CHECKED_AT = '2026-12-16T10:16:04Z'
+const KMB = 'https://data.etabus.gov.hk/v1/transport/kmb/'
+const KWAI_FONG = [
+  '376B94FDBA371A25',
+  'Kwai Fong (Kwai Tsui Estate) Bus Terminus',
+  '葵芳(葵翠邨)總站',
+]
+const TSING_YI = ['9E42D981C59B5762', 'Tsing Yi Station', '青衣站']
+const TAI_LAM = ['E16B85415973C1A2', 'Tai Lam Tunnel BBI', '大欖隧道轉車站']
+const TAI_LAM_2 = ['D127A33746CCDB16', 'Tai Lam Tunnel BBI', '大欖隧道轉車站']
+const TAI_LAM_3 = ['3ECEF3B735084236', 'Tai Lam Tunnel BBI', '大欖隧道轉車站']
+const HUANGGANG = ['C9A6689E84F83D1A', 'Huanggang Port', '皇崗口岸']
+const TOWARDS_PORT = [KWAI_FONG, TSING_YI, TAI_LAM, HUANGGANG]
+const AWAY_FROM_PORT = [HUANGGANG, TAI_LAM_2, TAI_LAM_3, TSING_YI, KWAI_FONG]
+
+function reading(crossings: Queues, minutesSinceRebuild?: number) {
+  const data = {
+    checked_at: CHECKED_AT,
+    source_at: null,
+    rebuilt_at:
+      minutesSinceRebuild === undefined
+        ? null
+        : new Date(
+            Date.parse(CHECKED_AT) - minutesSinceRebuild * 60_000,
+          ).toISOString(),
+    crossings: Object.fromEntries(
+      Object.entries(crossings).map(([code, queues]) => [
+        code,
+        queues === null ? null : { arrQueue: queues[0], depQueue: queues[1] },
+      ]),
+    ),
+  }
+  return { success: true, data }
+}
+
+interface ReadingMock {
+  /** What the route answers. It is read on every request, so a test can change it mid-flight. */
+  reply?: () => unknown
+  status?: number
+  /** The first request waits this long, like a slow answer. */
+  firstDelayMs?: number
+  /** Every request waits this long while it is set. */
+  delayMs?: number
+  abort?: boolean
+}
+
+async function mockReading(page: Page, mock: ReadingMock = {}) {
+  const urls: string[] = []
+  let requests = 0
+  await page.route('**/api/reading*', async (route) => {
+    const first = requests++ === 0
+    urls.push(route.request().url())
+    if (mock.abort) return route.abort('connectionrefused')
+    const delay = (first && mock.firstDelayMs) || mock.delayMs
+    if (delay) await new Promise((done) => setTimeout(done, delay))
+    await route.fulfill({
+      status: mock.status ?? 200,
+      json: (mock.reply ?? (() => reading({})))() as object,
+    })
+  })
+  return urls
+}
+
+interface KmbMock {
+  generated?: string
+  records?: unknown[]
+  abort?: boolean
+  listed?: boolean
+  /** Arrival answers wait this long while it is set. */
+  etaDelayMs?: number
+  /** The route list answers this slowly while it is set. */
+  lookupDelayMs?: number
+}
+
+const eta = (seq: number, etaSeq: number, time: string, remark = '') => ({
+  co: 'KMB',
+  route: 'B10',
+  dir: 'O',
+  service_type: 1,
+  seq,
+  eta_seq: etaSeq,
+  eta: `2026-12-16T${time}+08:00`,
+  rmk_en: remark,
+  rmk_tc: remark ? '原定班次' : '',
+})
+
+/** The PRD's example: three buses at each stop, one of them a timetable time. */
+const EXAMPLE_RECORDS = [
+  eta(1, 1, '10:51:00'),
+  eta(1, 2, '10:58:00', 'Scheduled Bus'),
+  eta(1, 3, '11:04:00', 'Scheduled Bus'),
+  eta(1, 4, '11:10:00', 'Scheduled Bus'),
+  eta(2, 1, '11:00:00'),
+  eta(2, 2, '11:05:00', 'Scheduled Bus'),
+  eta(2, 3, '11:08:00'),
+  eta(3, 1, '10:52:00'),
+  eta(3, 2, '10:58:00'),
+  eta(3, 3, '11:00:00'),
+  eta(4, 1, '10:54:00'),
+  eta(4, 2, '10:57:00'),
+]
+
+async function mockKmb(page: Page, mock: KmbMock = {}) {
+  const feedStop = ([id, name_en, name_tc]: string[]) => ({
+    stop: id,
+    name_en,
+    name_tc,
+  })
+  const list = (data: unknown) => ({
+    type: 'Fixture',
+    version: '1.0',
+    generated_timestamp: '',
+    data,
+  })
+  await page.route(`${KMB}**`, async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(
+      '/v1/transport/kmb/'.length,
+    )
+    if (mock.abort) return route.abort('connectionrefused')
+    const delay =
+      path === 'route/'
+        ? mock.lookupDelayMs
+        : path.startsWith('route-eta/')
+          ? mock.etaDelayMs
+          : undefined
+    if (delay) await new Promise((done) => setTimeout(done, delay))
+    if (path === 'route/') {
+      return route.fulfill({
+        json: list(
+          mock.listed === false
+            ? []
+            : [
+                {
+                  route: 'B10',
+                  bound: 'O',
+                  service_type: '1',
+                  dest_en: 'HUANGGANG PORT',
+                  dest_tc: '皇崗口岸',
+                },
+                {
+                  route: 'B10',
+                  bound: 'I',
+                  service_type: '1',
+                  dest_en: KWAI_FONG[1],
+                  dest_tc: KWAI_FONG[2],
+                },
+              ],
+        ),
+      })
+    }
+    if (path === 'route-stop/B10/outbound/1') {
+      return route.fulfill({
+        json: list(
+          TOWARDS_PORT.map(([id], index) => ({
+            seq: String(index + 1),
+            stop: id,
+          })),
+        ),
+      })
+    }
+    if (path === 'route-stop/B10/inbound/1') {
+      return route.fulfill({
+        json: list(
+          AWAY_FROM_PORT.map(([id], index) => ({
+            seq: String(index + 1),
+            stop: id,
+          })),
+        ),
+      })
+    }
+    if (path.startsWith('stop/')) {
+      const known = [
+        KWAI_FONG,
+        TSING_YI,
+        TAI_LAM,
+        TAI_LAM_2,
+        TAI_LAM_3,
+        HUANGGANG,
+      ]
+      const found = known.find(([id]) => path === `stop/${id}`)
+      return route.fulfill({ json: { data: found ? feedStop(found) : null } })
+    }
+    if (path === 'route-eta/B10/1') {
+      return route.fulfill({
+        json: {
+          generated_timestamp: mock.generated ?? '2026-12-16T10:51:34+08:00',
+          data: mock.records ?? EXAMPLE_RECORDS,
+        },
+      })
+    }
+    return route.fulfill({
+      status: 422,
+      json: { code: 422, message: 'Invalid/Missing parameter(s).' },
+    })
+  })
+}
+
+/** Loads the board at a fixed Hong Kong time. */
+async function open(page: Page, time = '18:16:04', query = '') {
+  await page.clock.install({ time: new Date(`2026-12-16T${time}+08:00`) })
+  await page.goto(`/${query}`)
+}
+
+// Tests that do not mock the bus feed must not reach the real one.
+test.beforeEach(async ({ page }) => {
+  await page.route(`${KMB}**`, (route) => route.abort('connectionrefused'))
+})
+
+const card = (page: Page, name: string) =>
+  page.getByRole('article', { name: new RegExp(name) })
+const bandOf = (page: Page, name: string) => card(page, name).locator('.status')
+const hoursOf = (page: Page, name: string) => card(page, name).locator('.hours')
+
+test.describe('the crossing cards', () => {
+  test('T01 reads departures for To Shenzhen and arrivals for To Hong Kong, and a late first answer changes nothing', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      firstDelayMs: 1500,
+      reply: () => reading({ LWS: [2, 0], LSC: [0, 0] }),
+    })
+    await open(page)
+
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await page.getByRole('button', { name: /To Shenzhen/ }).click()
+
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    await expect(bandOf(page, 'Lo Wu')).toContainText('Normal')
+
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    await expect(bandOf(page, 'Lo Wu')).toContainText('Very busy')
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+  })
+
+  test('T02 warns that Lok Ma Chau Spur Line closes soon, then closes it at 22:30', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    await open(page, '22:00:00')
+
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('Closes soon')
+    await page.clock.fastForward('29:00')
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('Closes soon')
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('closes 22:30')
+
+    await page.clock.fastForward('01:00')
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('Closed')
+    await expect(hoursOf(page, 'Lok Ma Chau')).toContainText('opens 06:30')
+    await expect(hoursOf(page, 'Lok Ma Chau')).not.toContainText('Closes soon')
+  })
+
+  test('T03 closes Lo Wu at midnight, keeps Huanggang open and opens Heung Yuen Wai at 07:00', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    await open(page, '00:00:00')
+
+    await expect(hoursOf(page, 'Lo Wu')).toContainText('opens 06:30')
+    await page.getByLabel('Second crossing').selectOption('HGP')
+    await expect(hoursOf(page, 'Huanggang')).toContainText('Open 24 hours')
+
+    await page.getByLabel('First crossing').selectOption('HYW')
+    await expect(hoursOf(page, 'Heung Yuen Wai')).toContainText('opens 07:00')
+
+    await page.clock.fastForward('06:59:00')
+    await expect(hoursOf(page, 'Heung Yuen Wai')).toContainText('opens 07:00')
+
+    await page.clock.fastForward('01:00')
+    await expect(hoursOf(page, 'Heung Yuen Wai')).toContainText('closes 22:00')
+  })
+
+  test('T04 shows the conflict warning and the official link above the reported code', async ({
+    page,
+  }) => {
+    await mockReading(page, { reply: () => reading({ LSC: [99, 99] }) })
+    await open(page, '22:00:00')
+
+    const spur = card(page, 'Lok Ma Chau')
+    await expect(spur).toContainText('disagrees with the published hours')
+    await expect(
+      spur.getByRole('link', { name: 'Official notice' }),
+    ).toBeVisible()
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'non-service',
+    )
+    await expect(
+      spur.getByRole('link', { name: 'Official notice' }),
+    ).toBeVisible()
+    const warningBox = await spur.locator('.conflict').boundingBox()
+    const bandBox = await bandOf(page, 'Lok Ma Chau').boundingBox()
+    expect(
+      warningBox && bandBox && warningBox.y + warningBox.height <= bandBox.y,
+    ).toBe(true)
+  })
+
+  test('T04 also warns when a band arrives outside the published hours', async ({
+    page,
+  }) => {
+    await mockReading(page, { reply: () => reading({ LSC: [0, 0] }) })
+    await open(page, '23:00:00')
+
+    const spur = card(page, 'Lok Ma Chau')
+    await expect(spur).toContainText('disagrees with the published hours')
+    await expect(
+      spur.getByRole('link', { name: 'Official notice' }),
+    ).toBeVisible()
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'normal',
+    )
+  })
+
+  test('T05 shows maintenance and non-service hours as words, and Unavailable for anything else', async ({
+    page,
+  }) => {
+    const cases: readonly [Queues, string, RegExp][] = [
+      [{ LWS: [4, 4] }, 'maintenance', /System under maintenance/],
+      [{ LWS: [99, 99] }, 'non-service', /Non service hours/],
+      [{ LWS: null }, 'unavailable', /Unavailable/],
+      [{ LWS: [7, 7] }, 'unavailable', /Unavailable/],
+    ]
+    let reply = reading({})
+    await mockReading(page, { reply: () => reply })
+    await open(page)
+
+    for (const [queues, band, words] of cases) {
+      reply = reading(queues)
+      await page.reload()
+      await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', band)
+      await expect(bandOf(page, 'Lo Wu')).toContainText(words)
+      await expect(hoursOf(page, 'Lo Wu')).toContainText('closes 00:00')
+    }
+  })
+
+  test('T06 makes only the crossing missing from the feed Unavailable and never shows an unknown key', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      reply: () => {
+        const body = reading({ LWS: [0, 0] })
+        return {
+          ...body,
+          data: {
+            ...body.data,
+            crossings: {
+              ...body.data.crossings,
+              XYZ: { arrQueue: 0, depQueue: 0 },
+            },
+          },
+        }
+      },
+    })
+    await open(page, '18:16:04', '?c=SBC,LSC')
+
+    await expect(bandOf(page, 'Shenzhen Bay')).toHaveAttribute(
+      'data-band',
+      'unavailable',
+    )
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'unavailable',
+    )
+    await expect(page.getByText('XYZ')).toHaveCount(0)
+  })
+
+  test('T07 shows Unavailable with hours and links when the feed fails, and never an earlier band', async ({
+    page,
+  }) => {
+    let status = 200
+    await mockReading(page, {
+      status,
+      reply: () =>
+        status === 200
+          ? reading({ LWS: [1, 1] })
+          : { success: false, error: 'feed_unavailable' },
+    })
+    await open(page)
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'busy')
+
+    status = 503
+    await page.getByRole('button', { name: 'Update' }).click()
+
+    await expect(page.locator('#banner')).toBeVisible()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute(
+      'data-band',
+      'unavailable',
+    )
+    await expect(hoursOf(page, 'Lo Wu')).toContainText('closes 00:00')
+    await expect(
+      card(page, 'Lo Wu').getByRole('link', { name: /Immigration Department/ }),
+    ).toBeVisible()
+    await expect(bandOf(page, 'Lo Wu')).not.toContainText('Busy')
+  })
+
+  test('T08 keeps the defaults when storage is refused', async ({ page }) => {
+    await page.addInitScript(() => {
+      const refuse = () => {
+        throw new Error('The operation is not permitted')
+      }
+      Storage.prototype.getItem = refuse
+      Storage.prototype.setItem = refuse
+      Storage.prototype.removeItem = refuse
+    })
+    await mockReading(page)
+    await open(page, '18:16:04')
+
+    await expect(card(page, 'Lo Wu')).toBeVisible()
+    await expect(card(page, 'Lok Ma Chau')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: /To Shenzhen/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('T08 opens a shared link on the right crossings and direction, and keeps them through a language switch', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    await open(page, '18:16:04', '?c=HGP,SBC&d=to-hong-kong')
+
+    await expect(card(page, 'Huanggang')).toBeVisible()
+    await expect(card(page, 'Shenzhen Bay')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: /To Hong Kong/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByRole('button', { name: '繁體中文' }).click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-HK')
+    await expect(card(page, 'Huanggang')).toBeVisible()
+    await expect(card(page, 'Shenzhen Bay')).toBeVisible()
+    expect(new URL(page.url()).search).toBe('?c=HGP,SBC&d=to-hong-kong')
+    await page.reload()
+    await expect(card(page, 'Shenzhen Bay')).toBeVisible()
+  })
+
+  test('T08 survives a 200% zoom with every meaning carried by words', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      reply: () => reading({ LWS: [0, 0], LSC: [1, 1] }),
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open(page, '18:16:04')
+
+    await expect(bandOf(page, 'Lok Ma Chau')).toContainText('Busy')
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+    const touch = await page
+      .getByRole('button', { name: 'Update' })
+      .boundingBox()
+    expect(touch && touch.height).toBeGreaterThanOrEqual(44)
+  })
+
+  test('T10 warns when the provider file is 30 minutes or older at the fetch', async ({
+    page,
+  }) => {
+    let minutes = 29
+    await mockReading(page, { reply: () => reading({ LWS: [0, 0] }, minutes) })
+    await open(page)
+    const loWu = card(page, 'Lo Wu')
+
+    await expect(loWu).not.toContainText('has not been rebuilt')
+
+    minutes = 30
+    await page.reload()
+    await expect(loWu).toContainText('has not been rebuilt since 17:46')
+
+    minutes = 45
+    await page.reload()
+    await expect(loWu).toContainText('has not been rebuilt since 17:31')
+    await loWu.locator('summary').click()
+    await expect(loWu.locator('details')).toContainText('last rebuilt 17:31')
+  })
+
+  test('T11 Update asks for a fresh reading, shows the new time, and a second press 3 seconds later changes nothing', async ({
+    page,
+  }) => {
+    let checkedAt = '2026-12-16T10:16:04Z'
+    const urls = await mockReading(page, {
+      reply: () => ({
+        ...reading({ LWS: [0, 0] }),
+        data: { ...reading({ LWS: [0, 0] }).data, checked_at: checkedAt },
+      }),
+    })
+    await open(page)
+    await expect(page.locator('#clock')).toHaveText('18:16:04')
+
+    await page.clock.fastForward('05:00')
+    checkedAt = '2026-12-16T10:16:09Z'
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(page.locator('#clock')).toHaveText('18:16:09')
+
+    await page.clock.fastForward('03:00')
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(page.locator('#clock')).toHaveText('18:16:09')
+    await expect(page.getByRole('button', { name: 'Update' })).toBeEnabled()
+
+    const fresh = urls.filter((url) => url.includes('fresh=1'))
+    expect(fresh).toHaveLength(2)
+    expect(urls[0]).not.toContain('fresh=1')
+  })
+
+  test('the feed-failure banner speaks the chosen language', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      status: 503,
+      reply: () => ({ success: false, error: 'feed_unavailable' }),
+    })
+    await open(page)
+
+    await page.getByRole('button', { name: '繁體中文' }).click()
+
+    await expect(page.locator('#banner')).toContainText(
+      '暫時無法讀取香港入境事務處的輪候資料',
+    )
+  })
+
+  test('the Update control keeps keyboard focus while it waits for its answer', async ({
+    page,
+  }) => {
+    const mock: ReadingMock = { reply: () => reading({ LWS: [0, 0] }) }
+    await mockReading(page, mock)
+    await open(page)
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+
+    mock.delayMs = 800
+    const update = page.getByRole('button', { name: 'Update' })
+    await update.focus()
+    await page.keyboard.press('Enter')
+
+    const waiting = page.getByRole('button', { name: 'Updating' })
+    await expect(waiting).toHaveAttribute('aria-busy', 'true')
+    await expect(waiting).toBeEnabled()
+    await expect(waiting).toBeFocused()
+
+    await expect(update).toHaveAttribute('aria-busy', 'false')
+    await expect(update).toBeFocused()
+  })
+
+  test('@smoke shows two cards with words for their bands', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      reply: () => reading({ LWS: [0, 0], LSC: [2, 2] }),
+    })
+    await open(page)
+
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    await expect(page.getByRole('button', { name: 'Update' })).toBeVisible()
+  })
+})
+
+test.describe('My bus', () => {
+  test('T12 lists each stop with up to three future times in order, tags a scheduled time and shows the data time', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    await mockKmb(page, { generated: '2026-12-16T10:51:34+08:00' })
+    await open(page, '10:52:04')
+
+    const stops = page.locator('.stop')
+    await expect(stops).toHaveCount(4)
+
+    const kwaiFong = stops.filter({ hasText: 'Kwai Fong' })
+    await expect(kwaiFong.locator('time')).toHaveText([
+      '10:58',
+      '11:04',
+      '11:10',
+    ])
+    await expect(kwaiFong).not.toContainText('10:51')
+    await expect(kwaiFong.locator('.tag')).toHaveCount(3)
+
+    const tsingYi = stops.filter({ hasText: 'Tsing Yi' })
+    await expect(tsingYi.locator('time')).toHaveText([
+      '11:00',
+      '11:05',
+      '11:08',
+    ])
+    await expect(tsingYi.locator('.tag')).toHaveCount(1)
+
+    await expect(page.locator('#bus-body')).toContainText(
+      'Bus data time 10:51:34',
+    )
+
+    const huanggang = stops.filter({ hasText: 'Huanggang' })
+    await expect(huanggang.locator('time')).toHaveText(['10:54', '10:57'])
+
+    // A time drops off the moment it passes, without waiting for the next answer.
+    await page.clock.fastForward('02:00')
+    await expect(huanggang.locator('time')).toHaveText(['10:57'])
+  })
+
+  test('T13 says bus times are unavailable when the feed fails, and keeps the crossing cards', async ({
+    page,
+  }) => {
+    await mockReading(page, { reply: () => reading({ LWS: [0, 0] }) })
+    await mockKmb(page, { abort: true })
+    await open(page, '10:52:04')
+
+    await expect(page.locator('#bus-body')).toContainText(
+      'Bus times are unavailable',
+    )
+    await expect(page.locator('.stop')).toHaveCount(0)
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+  })
+
+  test('T13 says bus times are unavailable when the data time is 6 minutes old', async ({
+    page,
+  }) => {
+    await mockReading(page, { reply: () => reading({ LWS: [0, 0] }) })
+    await mockKmb(page, { generated: '2026-12-16T10:46:00+08:00' })
+    await open(page, '10:52:04')
+
+    await expect(page.locator('#bus-body')).toContainText(
+      'Bus times are unavailable',
+    )
+    await expect(page.locator('#bus-body')).not.toContainText('10:58')
+    await expect(page.locator('.stop')).toHaveCount(0)
+  })
+
+  test('T14 follows the board direction, and never leaves the old direction under the new heading', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    const kmb: KmbMock = {}
+    await mockKmb(page, kmb)
+    await open(page, '10:52:04')
+
+    await expect(page.locator('#bus-heading')).toContainText('皇崗口岸')
+    await expect(page.locator('.stop')).toHaveCount(4)
+    await expect(page.locator('#easy-boundary')).toHaveAttribute(
+      'href',
+      /type=outbound$/,
+    )
+
+    // The answer for the other direction is slow. No stop of the old one may stay until it comes.
+    kmb.etaDelayMs = 1200
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await expect(page.locator('#bus-heading')).toContainText('Kwai Fong')
+    await expect(page.locator('.stop')).toHaveCount(0)
+    await expect(page.locator('#easy-boundary')).toHaveAttribute(
+      'href',
+      /type=inbound$/,
+    )
+
+    await expect(page.locator('.stop')).toHaveCount(5)
+  })
+
+  test('a new route never shows the stops of the old one, and is not called missing while it is looked up', async ({
+    page,
+  }) => {
+    await mockReading(page)
+    const kmb: KmbMock = {}
+    await mockKmb(page, kmb)
+    await open(page, '10:52:04')
+    await expect(page.locator('.stop')).toHaveCount(4)
+
+    // The other direction's answer is slow, and a new route is chosen before it arrives.
+    kmb.etaDelayMs = 1500
+    kmb.lookupDelayMs = 600
+    const staleAnswer = page.waitForResponse(/route-eta/)
+    await page.getByRole('button', { name: /To Hong Kong/ }).click()
+    await page.getByLabel('Route', { exact: true }).fill('B9')
+    await page.getByRole('button', { name: 'Use route' }).click()
+
+    await expect(page.locator('#bus-heading')).toHaveText('Route B9')
+    // Coming back to the tab must not call a route "missing" while its lookup is still running.
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(page.locator('#bus-body')).toContainText('Loading')
+
+    // B9 is not in the mocked route list, so the lookup ends by saying so.
+    await expect(page.locator('#bus-body')).toContainText(
+      'Route B9 is not in the KMB and Long Win feed',
+    )
+    await staleAnswer
+    await expect(page.locator('.stop')).toHaveCount(0)
+  })
+
+  test('T15 says when a route is not in the feed, and keeps the crossing cards', async ({
+    page,
+  }) => {
+    await mockReading(page, { reply: () => reading({ LWS: [0, 0] }) })
+    await mockKmb(page, { listed: false })
+    await open(page, '10:52:04')
+
+    await page.getByLabel('Route', { exact: true }).fill('A11')
+    await page.getByRole('button', { name: 'Use route' }).click()
+
+    await expect(page.locator('#bus-body')).toContainText(
+      'Route A11 is not in the KMB and Long Win feed',
+    )
+    await expect(page.locator('.stop')).toHaveCount(0)
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+  })
+})
+
+test('the page has no accessibility violations', async ({ page }) => {
+  await mockReading(page, {
+    reply: () => reading({ LWS: [1, 1], LSC: [99, 99] }),
+  })
+  await open(page, '22:00:00')
+
+  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'busy')
+  const { AxeBuilder } = await import('@axe-core/playwright')
+  const results = await new AxeBuilder({ page }).analyze()
+  expect(results.violations.map(({ id }) => id)).toEqual([])
+})
+
+test('screenshots of the board at four widths', async ({ page }) => {
+  await mockReading(page, {
+    reply: () => reading({ LWS: [0, 0], LSC: [1, 1] }, 12),
+  })
+  await mockKmb(page)
+  for (const width of [320, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await open(page, '10:52:04')
+    await expect(bandOf(page, 'Lok Ma Chau')).toHaveAttribute(
+      'data-band',
+      'busy',
+    )
+    await expect(page.locator('.stop').first()).toBeVisible()
+    await page.screenshot({
+      path: `test-results/screens/board-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    })
+  }
+})

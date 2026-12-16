@@ -1,0 +1,732 @@
+/*
+ * Across yet: a departure board for the Hong Kong to Shenzhen crossings.
+ * Colour carries status only. Every status is also a word and a shape.
+ */
+:root {
+  color-scheme: light;
+  --board: #e9eef3;
+  --card: #ffffff;
+  --ink: #08182b;
+  --ink-soft: #46586d;
+  --line: #c4d0db;
+  --signal: #0a4d8c;
+  --on-signal: #ffffff;
+  --normal: #0f7a4a;
+  --busy: #f5b300;
+  --busy-ink: #1a1200;
+  --very-busy: #b0201a;
+  --neutral: #3b4959;
+  --notice: #fff4d6;
+  --alert: #fbe9e7;
+  --focus: #ffbf47;
+
+  /*
+   * The device's own faces, chosen on purpose: PingFang gives full Traditional Chinese coverage,
+   * and nothing has to download on a crowded network at the border. The monospace face is the
+   * board's voice for every time.
+   */
+  --font-sans:
+    system-ui, -apple-system, 'PingFang HK', 'PingFang TC', 'Noto Sans CJK TC',
+    'Microsoft JhengHei', sans-serif;
+  --font-board:
+    ui-monospace, 'SF Mono', 'Menlo', 'Roboto Mono', 'Noto Sans Mono', monospace;
+
+  --text-small: 0.8125rem;
+  --text-body: 1rem;
+  --text-name: 1.125rem;
+  --text-clock: clamp(1.75rem, 9vw, 2.5rem);
+  --text-status: clamp(2rem, 12vw, 3.5rem);
+
+  /* Grows on wide screens, so the bands span the page while the content stays in a 64rem column. */
+  --gutter: max(1rem, calc((100% - 64rem) / 2));
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  --radius: 4px;
+  --target: 44px;
+  --duration-fast: 150ms;
+  --duration-flip: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--board);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+/*
+ * The script builds the cards, which moves everything below them. These panels stay out of the
+ * first paint until that has happened, so nothing visible jumps. The script removes the mark.
+ * nojs.css shows them again when there is no script to do so.
+ */
+.board[data-booting] .deferred {
+  visibility: hidden;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--signal);
+  text-underline-offset: 0.15em;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.noscript {
+  margin: 0;
+  padding: var(--space-3) var(--gutter);
+  background: var(--notice);
+  font-weight: 600;
+}
+
+/* Header: where the traveller is going. */
+.board-top {
+  padding: var(--space-4) var(--gutter) var(--space-3);
+  background: var(--signal);
+  color: var(--on-signal);
+}
+
+.direction-line {
+  margin: 0;
+  font-size: clamp(1.75rem, 9vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.direction-arrow {
+  display: block;
+}
+
+.direction-words {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-body);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+
+.audience {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* Wide screens: the direction and who it is for on the left, the switches on the right. */
+@media (min-width: 46rem) {
+  .board-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-1) var(--space-5);
+  }
+
+  .controls {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--on-signal);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented button {
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--duration-fast);
+}
+
+.segmented button:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--on-signal);
+}
+
+.segmented button[aria-pressed='true'],
+.segmented button[aria-pressed='true']:hover {
+  background: var(--on-signal);
+  color: var(--signal);
+  font-weight: 700;
+}
+
+/* The board clock and the Update control beside it. */
+.clock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--gutter);
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.clock-time {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.clock-label,
+.clock-zone {
+  font-size: var(--text-small);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.clock {
+  font-family: var(--font-board);
+  font-size: var(--text-clock);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.clock-colon {
+  display: inline-block;
+  animation: blink 2s steps(1, end) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.clock-row .button {
+  margin-left: auto;
+  border-color: rgb(255 255 255 / 0.7);
+  background: transparent;
+  color: inherit;
+}
+
+.clock-row .button:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+/* On a phone the Update control drops to its own row and fills it, as a comfortable touch target. */
+@media (max-width: 30rem) {
+  .clock-row .button {
+    flex: 1 0 100%;
+  }
+}
+
+.banner {
+  margin: 0;
+  padding: var(--space-3) var(--gutter);
+  border-bottom: 4px solid var(--very-busy);
+  background: var(--alert);
+  font-weight: 600;
+}
+
+.banner[hidden] {
+  display: none;
+}
+
+/* The two crossing cards. */
+.cards {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-4) var(--gutter);
+}
+
+@media (min-width: 46rem) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.placeholder,
+.note {
+  margin: 0;
+  padding: var(--space-4) 0 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.card[data-closed='true'] {
+  border-style: dashed;
+}
+
+.card[data-closed='true'] .card-title {
+  color: var(--ink-soft);
+}
+
+.card-title {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-name);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* The status cell, with the seam of a split-flap board. It flips in when the reading changes. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  color: #ffffff;
+  font-weight: 800;
+  line-height: 1;
+  background-color: var(--neutral);
+  background-image: linear-gradient(
+    to bottom,
+    transparent 49.3%,
+    rgb(0 0 0 / 0.16) 49.3%,
+    rgb(0 0 0 / 0.16) 50.7%,
+    transparent 50.7%
+  );
+  transform-origin: center;
+  animation: flip var(--duration-flip) var(--ease-out) both;
+}
+
+.status[data-band='normal'] {
+  background-color: var(--normal);
+}
+
+.status[data-band='busy'] {
+  color: var(--busy-ink);
+  background-color: var(--busy);
+}
+
+.status[data-band='very-busy'] {
+  background-color: var(--very-busy);
+}
+
+.status[data-band='unavailable'] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.16) 0 0.5rem,
+    transparent 0.5rem 1rem
+  );
+}
+
+.status svg {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.status-words {
+  min-width: 0;
+}
+
+.status-word {
+  display: block;
+  font-size: var(--text-status);
+  overflow-wrap: anywhere;
+}
+
+.status-word-second {
+  margin-top: var(--space-1);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+@keyframes flip {
+  from {
+    opacity: 0.2;
+    transform: rotateX(-90deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: rotateX(0);
+  }
+}
+
+.conflict,
+.warn {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+.conflict {
+  background: var(--alert);
+  box-shadow: inset 4px 0 0 var(--very-busy);
+  font-weight: 600;
+}
+
+.warn {
+  background: var(--notice);
+  box-shadow: inset 4px 0 0 var(--busy);
+}
+
+.hours {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.hours-label {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hours-state {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hours-closed .hours-state {
+  color: var(--ink-soft);
+}
+
+.provider-note {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.card-checked {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-details {
+  padding: 0 var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-small);
+}
+
+.card-details summary {
+  display: list-item;
+  align-content: center;
+  min-height: var(--target);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.card-details p {
+  margin: 0 0 var(--space-2);
+}
+
+.card-links {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  list-style: none;
+  font-size: var(--text-small);
+}
+
+.card-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* Buttons and fields. */
+.button {
+  min-height: var(--target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast),
+    transform var(--duration-fast);
+}
+
+.button:hover {
+  background: #dfe6ed;
+}
+
+.button:active {
+  transform: translateY(1px);
+}
+
+.button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+/* My bus and the settings panel. */
+.panel {
+  margin: 0 var(--gutter) var(--space-4);
+  padding: var(--space-4);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: var(--text-name);
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.panel-note {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.route-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.route-input {
+  width: 5.5rem;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-board);
+  font-size: var(--text-body);
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.bus-heading {
+  margin: var(--space-3) 0 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stop {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.stop-name {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+/*
+ * Every stop is one line high, so the list's height is known before it arrives.
+ * The size keeps three marked times on one line even at 320 px.
+ */
+.etas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-board);
+  font-size: clamp(1.0625rem, 4.8vw, 1.25rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.eta {
+  display: flex;
+  align-items: center;
+}
+
+.eta-empty {
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+/* The letter that marks a timetable time. The legend under the list explains it. */
+.tag {
+  margin-left: 0.1em;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 0.6em;
+  font-weight: 700;
+  line-height: 0;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+/* The list's space is held from the first paint, so the page below does not jump when the times arrive. */
+.bus-body {
+  display: grid;
+  align-content: center;
+}
+
+.bus-body[data-state='loading'],
+.bus-body[data-state='times'] {
+  min-height: 23rem;
+}
+
+.bus-legend {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.bus-data-time {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.pins {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+  align-items: end;
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 46rem) {
+  .pins {
+    grid-template-columns: 1fr 1fr auto;
+  }
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.select,
+.route-input {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+
+.route-input {
+  font-family: var(--font-board);
+  font-weight: 700;
+}
+
+.select {
+  width: 100%;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* Credit and official pages. */
+.credit {
+  padding: 0 var(--gutter);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.credit .card-links {
+  padding: var(--space-3) 0 0;
+}
+
+.credit p {
+  margin: var(--space-2) 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

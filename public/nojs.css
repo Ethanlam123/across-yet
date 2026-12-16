@@ -1,0 +1,7 @@
+/*
+ * Without JavaScript the panels below the cards cannot fill themselves in, but they must still be seen.
+ * The page loads this file from inside a noscript element, so it only applies when scripting is off.
+ */
+.board[data-booting] .deferred {
+  visibility: visible;
+}

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      name="description"
+      content="Opening hours, Hong Kong Immigration queue status and bus times for crossing between Hong Kong and Shenzhen."
+    />
+    <title>Across yet: Hong Kong and Shenzhen crossings</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230a4d8c'/%3E%3Cpath d='M7 16h16m-6-6 6 6-6 6' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/app.css" />
+    <noscript>
+      <link rel="stylesheet" href="/nojs.css" />
+    </noscript>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <noscript>
+      <p class="noscript">
+        This board needs JavaScript to show readings. The official pages are
+        linked at the bottom.
+      </p>
+    </noscript>
+
+    <main class="board" id="board" data-booting>
+      <header class="board-top">
+        <h1 class="direction-line">
+          <span class="direction-arrow" id="direction-arrow">香港 → 深圳</span>
+          <span class="direction-words" id="direction-words"
+            >To Shenzhen, departing Hong Kong</span
+          >
+        </h1>
+        <p class="audience" data-copy="audience">Hong Kong resident</p>
+        <div class="controls">
+          <div
+            class="segmented"
+            role="group"
+            aria-label="Direction"
+            data-label="direction"
+          >
+            <button
+              type="button"
+              data-direction="to-shenzhen"
+              aria-pressed="true"
+            >
+              <span class="segment-glyph" aria-hidden="true">香港 → 深圳</span>
+              <span class="visually-hidden" data-direction-name="to-shenzhen"
+                >To Shenzhen</span
+              >
+            </button>
+            <button
+              type="button"
+              data-direction="to-hong-kong"
+              aria-pressed="false"
+            >
+              <span class="segment-glyph" aria-hidden="true">深圳 → 香港</span>
+              <span class="visually-hidden" data-direction-name="to-hong-kong"
+                >To Hong Kong</span
+              >
+            </button>
+          </div>
+          <div
+            class="segmented"
+            role="group"
+            aria-label="Language"
+            data-label="language"
+          >
+            <button type="button" lang="en" data-lang="en" aria-pressed="true">
+              English
+            </button>
+            <button
+              type="button"
+              lang="zh-HK"
+              data-lang="zh-HK"
+              aria-pressed="false"
+            >
+              繁體中文
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <p class="clock-row">
+        <span class="clock-label" data-copy="lastChecked">Last checked</span>
+        <span class="clock-time"
+          ><time class="clock" id="clock">--:--:--</time>
+          <span class="clock-zone">HKT</span></span
+        >
+        <button type="button" class="button" id="update">Update</button>
+      </p>
+
+      <p class="banner" id="banner" role="status" data-copy="banner" hidden>
+        Hong Kong Immigration’s queue feed cannot be reached right now. Hours
+        and official links still apply.
+      </p>
+
+      <section class="cards" id="cards" aria-labelledby="cards-title">
+        <h2 class="visually-hidden" id="cards-title" data-copy="crossings">
+          Crossings
+        </h2>
+        <p class="placeholder" data-copy="loading">Loading.</p>
+      </section>
+
+      <div class="deferred">
+        <section class="panel" aria-labelledby="bus-title">
+          <div class="panel-head">
+            <h2 id="bus-title" data-copy="myBus">My bus</h2>
+            <form class="route-form" id="route-form">
+              <label for="route" data-copy="route">Route</label>
+              <input
+                class="route-input"
+                id="route"
+                name="route"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                maxlength="6"
+                value="B10"
+              />
+              <button type="submit" class="button" data-copy="useRoute">
+                Use route
+              </button>
+            </form>
+          </div>
+          <p class="bus-heading" id="bus-heading"></p>
+          <p class="visually-hidden" id="bus-status" role="status"></p>
+          <div class="bus-body" id="bus-body">
+            <p class="note" data-copy="loading">Loading.</p>
+          </div>
+          <p class="panel-note" data-copy="busCredit">
+            KMB and Long Win arrival times: Transport Department open data.
+          </p>
+        </section>
+
+        <section class="panel" aria-labelledby="settings-title">
+          <h2 id="settings-title" data-copy="changeCrossings">
+            Change crossings
+          </h2>
+          <div class="pins">
+            <div class="field">
+              <label for="pin-0" data-copy="firstCrossing"
+                >First crossing</label
+              >
+              <select class="select" id="pin-0"></select>
+            </div>
+            <div class="field">
+              <label for="pin-1" data-copy="secondCrossing"
+                >Second crossing</label
+              >
+              <select class="select" id="pin-1"></select>
+            </div>
+            <button type="button" class="button" id="clear" data-copy="clear">
+              Clear settings
+            </button>
+          </div>
+          <p class="panel-note" data-copy="settingsNote">
+            Crossings, direction and language are saved in this browser only.
+            Nothing is stored on a server.
+          </p>
+          <p class="panel-note" data-copy="suspendedNote">
+            Sha Tau Kok is not listed: passenger clearance is suspended until
+            further notice.
+          </p>
+        </section>
+      </div>
+
+      <footer class="credit">
+        <h2 class="visually-hidden" data-copy="officialTitle">
+          Official pages
+        </h2>
+        <ul class="card-links">
+          <li>
+            <a
+              href="https://www.immd.gov.hk/eng/contactus/control_points.html"
+              rel="external"
+              >Immigration Department control points</a
+            >
+          </li>
+          <li>
+            <a
+              id="easy-boundary"
+              href="https://www.sb.gov.hk/eng/bwt/status.html?type=outbound"
+              rel="external"
+              >Easy Boundary</a
+            >
+          </li>
+        </ul>
+        <p data-copy="credit">
+          Data: Immigration Department and Transport Department, Government of
+          the Hong Kong Special Administrative Region, via DATA.GOV.HK. Rights
+          in the original data belong to the Government and the respective
+          providers. This independent project has no government endorsement.
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

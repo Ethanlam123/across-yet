@@ -1,8 +1,8 @@
 # Hong Kong–Shenzhen crossing assistant
 
-Product requirements document · Draft 2.0 · 16 December 2026 · Hong Kong time (UTC+8)
+Product requirements document · Draft 2.1 · 16 December 2026 · Hong Kong time (UTC+8)
 
-**What changed in this draft.** On 16 December 2026 the owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
+**What changed in this draft.** Draft 2.1 adds the build decisions D19–D23, one bus test (T15) and three corrected bus-feed facts in section 06 and S17. Draft 2.0 is commit `cca3f56`. It made these changes on 16 December 2026. The owner decided D1–D11 in section 10. The first release is a one-page board for the owner’s own crossing. It drops the queue comparison, the collector, the database, the visitor group, the History view and the forecast experiments. Section 02 shows why: the six passenger crossings reported a Busy code on only 7 of 183 days. D15–D18 followed from the owner’s questions. No decision is open. Draft 1.0’s collector, history import and API designs are kept in section 11 for later. Drafts 1.0 and 1.1 are kept in `docs/`.
 
 **Reading guide** · Purpose 01 · Evidence 02 · Crossings 03 · The board 04–05 · Rules 06 · Build 07 · Tests 08 · Sources 09 · Decisions 10 · Deferred designs 11
 
@@ -112,6 +112,8 @@ The nine-code dictionary includes LMC. Both retrieved JSON samples contained eig
 
 ## 04  The board
 
+The board looks like a transit departure board: one large status word per card, times in tabular figures, and colour only for status, always with words. [D21]
+
 ### Example screen · simulated readings
 
 **香港 → 深圳   /   Departing Hong Kong**  
@@ -154,7 +156,7 @@ Stack the two cards at 360 px. Use text and icons alongside colour, 44 px minimu
 | 大欖隧道轉車站 Tai Lam Tunnel BBI | 10:52 · 10:58 · 11:00 |
 | 皇崗口岸 Huanggang Port | 10:54 · 10:57 |
 
-Data time 10:51:18. “Scheduled” means the time comes from the timetable, not from a live bus. A time already past is left out.
+Data time 10:51:18. “Scheduled” means the time comes from the timetable, not from a live bus. A time already past is left out, and it drops off the moment it passes. On the board a scheduled time carries a small underlined s, with that explanation under the list.
 
 ## 05  First-release requirements
 
@@ -174,7 +176,7 @@ Every row is a release condition.
 | R10 | Refresh | The board recalculates when a time boundary passes, when the tab resumes and after each new reading. |
 | R11 | Provider rebuild time | Details show when the provider’s file was last rebuilt. If that was 30 minutes or more before the fetch, the card shows a warning. |
 | R12 | Update | An Update control beside the check time fetches from the provider at once, bypassing the 60-second cache, and shows the new time. It never causes more than one provider request every 10 seconds. Automatic refresh continues. [D15] |
-| R13 | My bus | Under the two cards, the section lists the chosen route’s stops in order for the board’s direction, each with its next three arrival times. B10 is the default route. Any KMB or Long Win route number can replace it, and the choice is saved in the browser. [D18] |
+| R13 | My bus | Under the two cards, the section lists the chosen route’s stops in order for the board’s direction, each with its next three arrival times. B10 is the default route. Any KMB or Long Win route number can replace it, and the choice is saved in the browser. A route the feed does not list says so and shows no times. [D18] |
 | R14 | Bus display rules | A time whose remark is “Scheduled Bus” carries a “scheduled” tag. A time already past is left out. The section shows the feed’s own data time. It never estimates a time and never says how full a bus or a stop is. |
 | R15 | Bus failure | When the feed cannot be fetched or its data time is more than 5 minutes old, the section says bus times are unavailable and shows nothing else. The crossing cards are not affected. |
 
@@ -197,7 +199,7 @@ The dictionary’s own wording is “System Under Maintenance” and “Non Serv
 
 **Provider rebuild time (D14).** The response carries `Last-Modified` and `Cache-Control: s-maxage=300`, with no `ETag`. Two observed values, 00:40:30 and 07:55:31 HKT, each fell on a quarter hour and each was later than the last change to any code. `Last-Modified` shows when the file was rebuilt, not when a crossing was assessed. Show it in details as “Provider file last rebuilt HH:MM”. If it is 30 minutes old or older at fetch time, add “The provider’s file has not been rebuilt since HH:MM”. The 30-minute figure stays provisional until a week of use confirms the rebuild cadence.
 
-**Age.** A reading is rendered at request time and cached for at most 60 seconds (section 07). The board refreshes every 60 seconds and on tab resume. An Update control fetches from the provider at once, bypassing the cache, but never more than once every 10 seconds. The browser cannot make an older reading current.
+**Age.** A reading is rendered at request time and cached for at most 60 seconds (section 07). The board asks again every 45 seconds, a little inside the cache’s 60 seconds, so a reading is not left on screen for two whole periods. It also refreshes on tab resume. An Update control fetches from the provider at once, bypassing the cache, but never more than once every 10 seconds. The browser cannot make an older reading current.
 
 **Hours.** Use Asia/Hong_Kong time and a half-open interval. At 22:30, LSC is closed. At midnight, LWS is closed. For a 24-hour service, do not create an artificial midnight closure. “Closes soon” covers the last 30 minutes of service. This buffer is conservative. The traveller still needs to check connections.
 
@@ -207,9 +209,10 @@ The dictionary’s own wording is “System Under Maintenance” and “Non Serv
 
 **Bus times.** The My bus section reads the KMB and Long Win feed directly from the browser (section 07). [S17]
 
-- One request, `route-eta/{route}/{service_type}`, returns both directions. Each record has a stop sequence, a destination, a timestamp to the second for each of three buses, a remark and a data time.
+- One request, `route-eta/{route}/{service_type}`, returns both directions for one service type. Each record has a stop sequence, a destination, a timestamp to the second for each of three buses, a remark and a data time.
+- A route number is resolved once, when it is chosen, through the feed’s route list, `route/`: the lowest service type of each direction. The list held 771 route numbers on 16 December 2026, and 183 of them have more than one service type. A route that is not in the list shows “not in the feed” and no times. [S17]
 - Stop names come from `route-stop/{route}/{outbound or inbound}/{service_type}` and `stop/{stop}`. Keep them in the browser.
-- A direction counts as towards the port when its destination matches a port name in the service record.
+- A direction counts as towards the port when its destination matches a port name in the service record. A route that serves no port uses its outbound direction for “To Shenzhen”.
 - “Scheduled Bus” (原定班次) means a timetable time, not a live bus.
 - Bypass the browser cache. The feed allows caching for five minutes while it updates every minute.
 - The 5-minute limit in R15 stays provisional until a week of use confirms the feed’s cadence.
@@ -228,9 +231,11 @@ The dictionary’s own wording is “System Under Maintenance” and “Non Serv
 
 - Cloudflare Workers on the free plan.
 - The page is HTML, CSS and a small script served as static assets. Requests to static assets are free and unlimited.
-- One route in TypeScript, with no web framework, fetches the feed and returns the reading with `checked_at` and the provider’s `Last-Modified`. The browser asks for it when the page loads, every 60 seconds and when the tab resumes.
+- One route, `GET /api/reading`, is TypeScript with no web framework. It fetches the feed and returns every crossing in both directions with `checked_at`, a null `source_at` and the provider’s `Last-Modified` as `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the Worker’s own memory, so it is shared only where the Worker runs. The browser asks for it when the page loads, every 45 seconds and when the tab resumes. [D20]
 - The free plan allows 100,000 Worker requests a day and 10 ms of CPU time per request. Keep the route trivial. Cloudflare’s docs put server-side rendering with a framework at 10–20 ms of CPU, which is why the first release uses none.
 - Python Workers are generally available. Their support on the free plan was not confirmed, which is one reason for TypeScript.
+- Tooling [D19]: pnpm, strict TypeScript, Vitest for unit and route tests, Playwright for browser tests, ESLint, Prettier and esbuild for the one browser script. There is no runtime dependency.
+- Address [D22]: the free `workers.dev` address first. It is reported blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. [S18]
 
 **Database.** None in the first release. If one is needed later, it is Cloudflare D1 on the same account. A 15-minute collector would add about 770 rows a day per feed, under 1% of the free plan’s daily writes, and roughly 20 MB a year against a 500 MB limit per database. [D13, S16]
 
@@ -256,10 +261,11 @@ Use a fixed Hong Kong clock and synthetic feeds. Treat a wrong direction, or a b
 | T12 | Bus feed returns three buses at each stop, one with the “Scheduled Bus” remark, and one time already past. Data time 30 seconds old. | Each stop shows up to three times in order. The past time is left out. The scheduled time carries a tag. The section shows the data time. |
 | T13 | Bus feed fails. Then it returns a data time 6 minutes old. | The section says bus times are unavailable and shows nothing else, in both cases. The crossing cards still show their readings. |
 | T14 | Switch the board from To Shenzhen to To Hong Kong. | The section changes from the stops towards 皇崗口岸 to the stops towards Kwai Fong (Kwai Tsui Estate). |
+| T15 | Choose a route the feed does not list, such as A11. | The section says the route is not in the feed and shows no times. The crossing cards still show their readings. |
 
 **Launch checks.** [D11]
 
-- All fourteen tests pass on every change to the mappings, the service record or the rules.
+- All fifteen tests pass on every change to the mappings, the service record or the rules.
 - A self-use log covers the holiday period: what the board showed, what the official pages said, and every disagreement. It also notes the feed’s `Last-Modified` at each use, to confirm or change the 30-minute figure, and how close the bus times were to the buses that came.
 - When the feed fails, the page still shows hours and links.
 
@@ -287,7 +293,8 @@ Reviewed on 15 December 2026 and re-verified on 16 December 2026. The links belo
 | S14 | [Archive download](https://data.gov.hk/en/help/api-spec) | `get-file` returns a stored version, or a zip for a month or a date. 989 versions per feed were listed for 1 June–15 December 2026. Timestamps are Hong Kong time. |
 | S15 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Static assets billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) | Free plan: 100,000 requests a day and 10 ms of CPU time per request. Requests to static assets are free and unlimited. Server-side rendering typically uses 10–20 ms of CPU. Read on 16 December 2026 through a documentation index. |
 | S16 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) | Free plan: 10 databases of 500 MB each, 5 GB per account, 5 million rows read and 100,000 rows written a day, 7 days of Time Travel. Read on 16 December 2026 through a documentation index. Deferred with D13. |
-| S17 | [KMB and Long Win arrival data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb) · [B10 route notice](https://www.td.gov.hk/filemanager/en/content_13/TA_Introduction%20of%20KMB%20B10%20wef%2020261012_v1_CN.pdf) | `https://data.etabus.gov.hk/v1/transport/kmb/route-eta/B10/1` needs no key and allows browser access. It returns a timestamp to the second for three buses at each stop, with a “Scheduled Bus” remark. The catalogue says the data updates every minute. B10 is a KMB route from Kwai Tsui Estate to Huanggang Port with four stops each way, running 06:00–00:30 since 12 October 2026. No official dataset measures how full a bus or a stop is. Checked on 16 December 2026. |
+| S17 | [KMB and Long Win arrival data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb) · [B10 route notice](https://www.td.gov.hk/filemanager/en/content_13/TA_Introduction%20of%20KMB%20B10%20wef%2020261012_v1_CN.pdf) | `https://data.etabus.gov.hk/v1/transport/kmb/route-eta/B10/1` needs no key and allows browser access. It returns a timestamp to the second for three buses at each stop, with a “Scheduled Bus” remark. The catalogue says the data updates every minute. B10 is a KMB route from Kwai Tsui Estate to Huanggang Port, running 06:00–00:30 since 12 October 2026. The feed lists four stops towards the port and five away from it, two of them at Tai Lam Tunnel BBI. The feed’s route list held 771 route numbers on 16 December 2026. It includes some Long Win routes and not others: A11 is absent, and its arrival request returns an empty list. No official dataset measures how full a bus or a stop is. Checked on 16 December 2026. |
+| S18 | [GreatFire: workers.dev in mainland China](https://en.greatfire.org/domain/workers.dev) | GreatFire reports every workers.dev address it could reach a verdict on, 236 of them, as blocked in mainland China, from 2,278 tests since 2019. The most recent test was on 12 December 2026. Read on 16 December 2026 from a search result’s excerpt, not from the page. |
 
 ### Reproducing the traffic figures
 
@@ -297,7 +304,7 @@ Read the English CSV using day-month-year dates. Select the six names in A2, bot
 
 ## 10  Decision log
 
-D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. No decision is open.
+D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”. D12–D14 were put later the same day and answered the same way. D15–D18 came from the owner’s questions and were answered the same day. D19–D22 come from the build plan the owner approved on 16 December 2026. D23 records the owner’s choice of the plain page over Next.js. No decision is open.
 
 | ID | Decision | Outcome | Where |
 |---|---|---|---|
@@ -311,7 +318,7 @@ D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”
 | D8 | Offer the visitor group? | Not in the first release. The two feeds differed only inside four Busy periods in six months. | 06 |
 | D9 | Build the History view? | Deferred. | A2 |
 | D10 | Keep the forecast and alert experiments? | Closed. Seven Busy days in six months cannot give 50 positive held-out examples. | - |
-| D11 | What are the launch tests? | The 12-person study and the timed comparison are dropped. Eleven of the tests cover the crossing cards and three cover the bus section, the self-use log and the stop condition remain. | 08 |
+| D11 | What are the launch tests? | The 12-person study and the timed comparison are dropped. Eleven of the tests cover the crossing cards and four cover the bus section, the self-use log and the stop condition remain. | 08 |
 | D12 | Host and stack | Cloudflare Workers on the free plan: a static page and one TypeScript route, with no web framework. | 07 |
 | D13 | Database | None in the first release. If one is needed later, it is Cloudflare D1. | 07 |
 | D14 | Show the provider’s rebuild time and warn when the file has not been rebuilt for 30 minutes? | Yes. The 30 minutes stays provisional until a week of use confirms the rebuild cadence. | 06 |
@@ -319,6 +326,11 @@ D1–D11 were put to the owner on 16 December 2026 and answered “yes to all”
 | D16 | Make the board installable on the home screen? | Deferred by the owner on 16 December 2026. It stays a website. | - |
 | D17 | Name the card 皇崗口岸? | Yes. The label is “Huanggang · 皇崗口岸”. The data key stays HGP. | 03 |
 | D18 | Add a “My bus” section with KMB arrival times, B10 by default? | Yes. B10 is the owner’s route. KMB and Long Win routes only; other operators come later. | 04, 06, 07 |
+| D19 | Build tooling | pnpm, strict TypeScript, Vitest for unit and route tests, Playwright for browser tests, ESLint, Prettier and esbuild for the one browser script. No runtime dependency. | 07 |
+| D20 | Reading route and cache | `GET /api/reading` returns a `success` envelope whose `data` holds every crossing in both directions with `checked_at`, a null `source_at` and `rebuilt_at`. `?fresh=1` serves the Update control. The cache is the Worker’s own memory, so it is shared only where the Worker runs. Switching direction needs no new request. | 07 |
+| D21 | Page look | A transit departure board: one large status word per card, times in tabular figures, and colour only for status, always with words. | 04 |
+| D22 | Address | The free `workers.dev` address first. It is reported blocked on mainland networks, so the owner tests it once from Shenzhen before deciding on a custom domain. | 07, S18 |
+| D23 | Use Next.js? | Not in the first release. On the free plan it fits only as a static export, which cannot hold the reading route. Revisit when the board grows to several pages. | 07 |
 
 ## 11  Deferred designs
 

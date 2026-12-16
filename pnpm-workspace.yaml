@@ -1,0 +1,4 @@
+# pnpm 11 and later block dependency build scripts unless each package is listed here.
+allowBuilds:
+  esbuild: true
+  workerd: true

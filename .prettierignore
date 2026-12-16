@@ -1,0 +1,10 @@
+node_modules
+.wrangler
+public/app.js
+coverage
+playwright-report
+test-results
+.scratch
+pnpm-lock.yaml
+worker-configuration.d.ts
+*.md

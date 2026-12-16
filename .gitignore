@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+public/app.js
+coverage/
+playwright-report/
+test-results/
+.scratch/
+.ruff_cache/
+.DS_Store
