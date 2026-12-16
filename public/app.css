@@ -650,6 +650,8 @@ a {
 
 .route-form {
   display: flex;
+  /* At 200% text the three parts no longer fit one line on a phone, and the button ended past the edge. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-small);

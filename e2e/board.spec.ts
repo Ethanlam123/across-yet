@@ -473,6 +473,27 @@ test.describe('the crossing cards', () => {
       .getByRole('button', { name: 'Update' })
       .boundingBox()
     expect(touch && touch.height).toBeGreaterThanOrEqual(44)
+
+    // Doubled text at phone widths, in both languages: nothing runs past the edge and the route button stays reachable.
+    // The page's Content-Security-Policy refuses inline style sheets, so the size is set through the CSSOM.
+    const fits = async (width: number): Promise<void> => {
+      const grown = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      )
+      expect(grown).toBeLessThanOrEqual(0)
+      const route = await page.locator('#route-form button').boundingBox()
+      expect(route && route.x + route.width).toBeLessThanOrEqual(width)
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%'
+    })
+    await fits(320)
+    await page.setViewportSize({ width: 360, height: 640 })
+    await fits(360)
+    await page.getByRole('button', { name: '繁體中文' }).click()
+    await fits(360)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await fits(320)
   })
 
   test('T10 warns when the provider file is 30 minutes or older at the fetch', async ({
