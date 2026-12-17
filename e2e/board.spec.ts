@@ -681,6 +681,59 @@ test.describe('the crossing cards', () => {
     }
   })
 
+  test('T18 keeps the crossing selectors under the cards, and shows a chosen crossing from its status', async ({
+    page,
+  }) => {
+    await mockReading(page, {
+      reply: () => reading({ LWS: [0, 0], LSC: [0, 0], SBC: [1, 2] }),
+    })
+    await open(page)
+    const second = page.getByLabel('Second crossing')
+    const title = (name: string) => card(page, name).locator('.card-title')
+
+    // The selectors sit between the two cards and the strip of the other crossings.
+    expect(
+      await page.evaluate(() => {
+        const top = (id: string) =>
+          (document.getElementById(id)?.getBoundingClientRect().top ?? 0) +
+          scrollY
+        return top('#cards') < top('pin-0') && top('pin-0') < top('strip-panel')
+      }),
+    ).toBe(true)
+
+    // Phone: the selector is reached below both cards, so the chosen card was above the screen.
+    await page.setViewportSize({ width: 390, height: 664 })
+    await page.evaluate(() => {
+      const select = document.getElementById('pin-1')
+      window.scrollTo(
+        0,
+        (select?.getBoundingClientRect().top ?? 0) + scrollY - innerHeight / 2,
+      )
+    })
+    await expect(title('Lok Ma Chau')).not.toBeInViewport()
+    await second.focus()
+    await second.selectOption('SBC')
+    await expect(bandOf(page, 'Shenzhen Bay')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    await expect(title('Shenzhen Bay')).toBeInViewport({ ratio: 1 })
+    await expect(bandOf(page, 'Shenzhen Bay')).toBeInViewport({ ratio: 1 })
+    // The page moves to the card, the focus stays on the selector.
+    await expect(second).toBeFocused()
+
+    await page.getByRole('button', { name: 'Clear settings' }).click()
+    await expect(second).toHaveValue('LSC')
+    await expect(title('Lo Wu')).toBeInViewport({ ratio: 1 })
+
+    // Wide screen: the cards and the selectors are on screen together, so a choice moves nothing.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await second.selectOption('SBC')
+    await expect(title('Shenzhen Bay')).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => scrollY)).toBe(200)
+  })
+
   test('the strip and the other-direction line never show a band from an earlier reading once the feed fails', async ({
     page,
   }) => {

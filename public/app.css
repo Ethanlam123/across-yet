@@ -375,6 +375,11 @@ a:hover {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /*
+   * After a crossing is chosen, the page moves to its card. The margin lands the plate on the field,
+   * not on the edge of the screen.
+   */
+  scroll-margin-top: var(--space-3);
   background: var(--paper);
   border: var(--edge) solid var(--ink);
   box-shadow: var(--lift);

@@ -450,15 +450,27 @@ export function createView(
       handlers.onLanguage(button.dataset.lang as Lang),
     )
   }
+  /**
+   * The selectors sit under the cards, so on a phone the crossing just chosen is above the screen.
+   * When its card starts off the top, the page moves to show the card from its status.
+   */
+  const showCard = (index: 0 | 1): void => {
+    const card = parts[index]?.article
+    if (card !== undefined && card.getBoundingClientRect().top < 0)
+      card.scrollIntoView({ block: 'start' })
+  }
   for (const [index, select] of pinSelects.entries()) {
-    select.addEventListener('change', () =>
-      handlers.onPin(index === 0 ? 0 : 1, select.value as BoardCode),
-    )
+    select.addEventListener('change', () => {
+      const pin = index === 0 ? 0 : 1
+      handlers.onPin(pin, select.value as BoardCode)
+      showCard(pin)
+    })
   }
   update.addEventListener('click', () => handlers.onUpdate())
-  one<HTMLButtonElement>('#clear').addEventListener('click', () =>
-    handlers.onClear(),
-  )
+  one<HTMLButtonElement>('#clear').addEventListener('click', () => {
+    handlers.onClear()
+    showCard(0)
+  })
   one<HTMLFormElement>('#route-form').addEventListener('submit', (event) => {
     event.preventDefault()
     handlers.onRoute(routeInput.value)

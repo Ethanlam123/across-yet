@@ -109,6 +109,36 @@
         <p class="placeholder" data-copy="loading">Loading.</p>
       </section>
 
+      <!-- Under the cards it chooses. Deferred like the panels below: the built cards move it. -->
+      <section class="panel deferred" aria-labelledby="settings-title">
+        <h2 id="settings-title" data-copy="changeCrossings">
+          Change crossings
+        </h2>
+        <div class="pins">
+          <div class="field">
+            <label for="pin-0" data-copy="firstCrossing">First crossing</label>
+            <select class="select" id="pin-0"></select>
+          </div>
+          <div class="field">
+            <label for="pin-1" data-copy="secondCrossing"
+              >Second crossing</label
+            >
+            <select class="select" id="pin-1"></select>
+          </div>
+          <button type="button" class="button" id="clear" data-copy="clear">
+            Clear settings
+          </button>
+        </div>
+        <p class="panel-note" data-copy="settingsNote">
+          Crossings, direction and language are saved in this browser only.
+          Nothing is stored on a server.
+        </p>
+        <p class="panel-note" data-copy="suspendedNote">
+          Sha Tau Kok is not listed: passenger clearance is suspended until
+          further notice.
+        </p>
+      </section>
+
       <section
         class="panel"
         id="strip-panel"
@@ -150,37 +180,6 @@
           </div>
           <p class="panel-note" data-copy="busCredit">
             KMB and Long Win arrival times: Transport Department open data.
-          </p>
-        </section>
-
-        <section class="panel" aria-labelledby="settings-title">
-          <h2 id="settings-title" data-copy="changeCrossings">
-            Change crossings
-          </h2>
-          <div class="pins">
-            <div class="field">
-              <label for="pin-0" data-copy="firstCrossing"
-                >First crossing</label
-              >
-              <select class="select" id="pin-0"></select>
-            </div>
-            <div class="field">
-              <label for="pin-1" data-copy="secondCrossing"
-                >Second crossing</label
-              >
-              <select class="select" id="pin-1"></select>
-            </div>
-            <button type="button" class="button" id="clear" data-copy="clear">
-              Clear settings
-            </button>
-          </div>
-          <p class="panel-note" data-copy="settingsNote">
-            Crossings, direction and language are saved in this browser only.
-            Nothing is stored on a server.
-          </p>
-          <p class="panel-note" data-copy="suspendedNote">
-            Sha Tau Kok is not listed: passenger clearance is suspended until
-            further notice.
           </p>
         </section>
       </div>
