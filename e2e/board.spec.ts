@@ -734,6 +734,51 @@ test.describe('the crossing cards', () => {
     expect(await page.evaluate(() => scrollY)).toBe(200)
   })
 
+  test('a warning in the strip sits under its own crossing at every width', async ({
+    page,
+  }) => {
+    // Both report non-service hours while they are open, which disagrees with the published hours.
+    // Man Kam To is the last crossing in the strip.
+    await mockReading(page, {
+      reply: () =>
+        reading({ LWS: [0, 0], LSC: [0, 0], HYW: [99, 99], MKT: [99, 99] }),
+    })
+    await open(page, '12:00:00')
+
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const name of ['Heung Yuen Wai', 'Man Kam To']) {
+        const item = stripItem(page, name)
+        await expect(item.locator('.conflict')).toContainText(
+          'disagrees with the published hours',
+        )
+        // Inside its own crossing's row or column, and below the status.
+        expect(
+          await item.evaluate((node) => {
+            const box = (child: Element | null) =>
+              child?.getBoundingClientRect()
+            const row = box(node)
+            const chip = box(node.querySelector('.chip'))
+            const warning = box(node.querySelector('.conflict'))
+            if (!row || !chip || !warning)
+              return { inside: false, below: false }
+            return {
+              // One pixel of leave for fractional positions.
+              inside: warning.x >= row.x - 1 && warning.right <= row.right + 1,
+              below: warning.y >= chip.bottom,
+            }
+          }),
+        ).toEqual({ inside: true, below: true })
+      }
+      // Nothing runs past the edge of the page.
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        ),
+      ).toBeLessThanOrEqual(0)
+    }
+  })
+
   test('the strip and the other-direction line never show a band from an earlier reading once the feed fails', async ({
     page,
   }) => {
