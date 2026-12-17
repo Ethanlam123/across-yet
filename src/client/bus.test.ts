@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { CROSSINGS } from '../shared/service-record.ts'
 import {
   boundFor,
   busState,
+  fetchEtaReply,
   parseResolved,
   resolveRoute,
   routeFromList,
@@ -13,7 +15,8 @@ import {
 
 // 10:52 HKT on 16 December 2026, the moment of the PRD's example.
 const NOW = Date.parse('2026-12-16T10:52:00+08:00')
-const PORT_NAMES = ['皇崗口岸', 'HUANGGANG PORT']
+/** Every port name of the service record, collected as the page collects them. */
+const PORT_NAMES = [...new Set(CROSSINGS.flatMap(({ portNames }) => portNames))]
 
 const stop = (id: string, nameEn: string, nameZh = nameEn): Stop => ({
   id,
@@ -38,11 +41,11 @@ const feedStop = ({ id, nameEn, nameZh }: Stop) => ({
 const OUTBOUND = [KWAI_FONG, TSING_YI, TAI_LAM, HUANGGANG]
 const B10: ResolvedRoute = {
   route: 'B10',
+  company: 'KMB',
   serviceTypes: { O: '1', I: '1' },
   towardsPort: 'O',
   stops: { O: OUTBOUND, I: [HUANGGANG, TAI_LAM, TSING_YI, KWAI_FONG] },
 }
-
 /** One arrival record in the shape the live feed sends: the stop number is a number, not text. */
 const eta = (seq: number, etaSeq: number, time: string, remark = '') => ({
   dir: 'O',
@@ -259,15 +262,118 @@ describe('choosing a route', () => {
     expect(routeFromList(many, [])?.serviceTypes).toEqual({ O: '1', I: '1' })
   })
 
+  it('matches a port name that a feed spells in lower case or adds to', () => {
+    // Citybus adds to the name, as in “Heung Yuen Wai Port (via Fanling Station)” for B7.
+    const b7: RouteVariant[] = [
+      {
+        route: 'B7',
+        bound: 'O',
+        service_type: '1',
+        dest_tc: '香園圍口岸 (經粉嶺站)',
+        dest_en: 'Heung Yuen Wai Port (via Fanling Station)',
+      },
+      {
+        route: 'B7',
+        bound: 'I',
+        service_type: '1',
+        dest_tc: '上水 (寶運路) (經粉嶺站)',
+        dest_en: 'Sheung Shui (Po Wan Road) (via Fanling Station)',
+      },
+    ]
+    const b13: RouteVariant[] = [
+      {
+        route: 'B13',
+        bound: 'O',
+        service_type: '1',
+        dest_tc: '小西灣 (藍灣半島)',
+        dest_en: 'Siu Sai Wan (Island Resort)',
+      },
+      {
+        route: 'B13',
+        bound: 'I',
+        service_type: '1',
+        dest_tc: '皇崗口岸 (快速)',
+        dest_en: 'Huanggang Port (Rapid)',
+      },
+    ]
+
+    expect(routeFromList(b7, PORT_NAMES)?.towardsPort).toBe('O')
+    expect(routeFromList(b13, PORT_NAMES)?.towardsPort).toBe('I')
+    // By the English name alone, although the service record spells it in lower case.
+    expect(routeFromList(b7, ['heung yuen wai port'])?.towardsPort).toBe('O')
+    expect(routeFromList(b13, ['huanggang port'])?.towardsPort).toBe('I')
+
+    // A destination that only passes the port on the way is not the port, so the route keeps its outbound way.
+    const via: RouteVariant[] = [
+      {
+        route: 'B7',
+        bound: 'O',
+        service_type: '1',
+        dest_tc: '上水 (寶運路)',
+        dest_en: 'Sheung Shui (Po Wan Road)',
+      },
+      {
+        route: 'B7',
+        bound: 'I',
+        service_type: '1',
+        dest_tc: '大埔 (經香園圍口岸)',
+        dest_en: 'Tai Po (via Heung Yuen Wai Port)',
+      },
+    ]
+    expect(routeFromList(via, PORT_NAMES)?.towardsPort).toBe('O')
+  })
+
+  it('reads the way to the port from the stop lists for a KMB route as well, when its record disagrees', async () => {
+    // The route record says the outbound run ends at the port. Its stop lists say the inbound run does.
+    const feed = fakeFeed({
+      'route/': { data: B10_OUT },
+      'route-stop/B10/outbound/1': {
+        data: [
+          { seq: '1', stop: KWAI_FONG.id },
+          { seq: '2', stop: TSING_YI.id },
+        ],
+      },
+      'route-stop/B10/inbound/1': {
+        data: [
+          { seq: '1', stop: TSING_YI.id },
+          { seq: '2', stop: HUANGGANG.id },
+        ],
+      },
+      [`stop/${KWAI_FONG.id}`]: { data: feedStop(KWAI_FONG) },
+      [`stop/${TSING_YI.id}`]: { data: feedStop(TSING_YI) },
+      [`stop/${HUANGGANG.id}`]: { data: feedStop(HUANGGANG) },
+    })
+
+    expect((await resolveRoute('B10', PORT_NAMES, feed.get))?.towardsPort).toBe(
+      'I',
+    )
+  })
+
   it('has no entry for a route that is not listed', () => {
     expect(routeFromList([], PORT_NAMES)).toBeNull()
   })
 
-  it('reports a route that the feed does not list', async () => {
-    const feed = fakeFeed({ 'route/': { data: B10_OUT } })
+  it('reports a route that no feed lists', async () => {
+    // Asked of all three feeds in turn: KMB, then Citybus, then New Lantao Bus.
+    const feed = fakeFeed({
+      'route/': { data: B10_OUT },
+      'route/CTB/B99': { data: {} },
+      'route.php?action=list': { routes: [] },
+    })
 
-    expect(await resolveRoute('A11', PORT_NAMES, feed.get)).toBeNull()
-    expect(feed.asked).toEqual(['route/'])
+    expect(await resolveRoute('B99', PORT_NAMES, feed.get)).toBeNull()
+    expect(feed.asked).toEqual([
+      'route/',
+      'route/CTB/B99',
+      'route.php?action=list',
+    ])
+  })
+
+  it('fails, rather than calls a route missing, when Citybus cannot be asked', async () => {
+    // The KMB feed lists no B13, and Citybus answers nothing: whether B13 exists is not known.
+    const feed = fakeFeed({ 'route/': { data: [] } })
+
+    await expect(resolveRoute('B13', PORT_NAMES, feed.get)).rejects.toThrow()
   })
 
   it('fetches the route list once, then the stops and the name of each stop once', async () => {
@@ -288,11 +394,14 @@ describe('choosing a route', () => {
 
     expect(resolved).toEqual({
       route: 'B10',
+      company: 'KMB',
       serviceTypes: { O: '1', I: '1' },
       towardsPort: 'O',
       stops: { O: [KWAI_FONG, HUANGGANG], I: [HUANGGANG] },
     })
+    // A route the KMB feed lists is never asked of Citybus.
     expect(feed.asked).toHaveLength(5)
+    expect(feed.asked.some((path) => path.includes('CTB'))).toBe(false)
   })
 
   it.each([
@@ -328,5 +437,28 @@ describe('choosing a route', () => {
         stops: { O: [{ ...KWAI_FONG, id: '../stop' }], I: [] },
       }),
     ).toBeNull()
+  })
+  it('refuses a saved route number that is not in the form the board writes it', () => {
+    // The number goes into the feed's address.
+    for (const route of ['../../x', 'B10?x=1', 'B10#frag', 'b10', ''])
+      expect(parseResolved({ ...B10, route })).toBeNull()
+  })
+})
+
+describe('the arrival times of a KMB route', () => {
+  it('asks KMB for one file of the route', async () => {
+    const feed = fakeFeed({
+      'route-eta/B10/1': {
+        generated_timestamp: '2026-12-16T10:51:30+08:00',
+        data: [eta(1, 1, '10:54:00')],
+      },
+    })
+
+    const reply = await fetchEtaReply(B10, 'to-hong-kong', feed.get)
+
+    expect(feed.asked).toEqual(['route-eta/B10/1'])
+    expect(busState(reply, [HUANGGANG], 'I', NOW)).toMatchObject({
+      status: 'times',
+    })
   })
 })

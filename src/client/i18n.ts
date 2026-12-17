@@ -125,12 +125,13 @@ export const STRINGS = {
     'zh-HK': '巴士到站時間暫時未能提供。',
   },
   notInFeed: {
-    en: 'Route {route} is not in the KMB and Long Win feed.',
-    'zh-HK': '九巴及龍運的資料庫沒有路線{route}。',
+    en: 'Route {route} is not in the KMB, Long Win, Citybus or New Lantao Bus feeds.',
+    'zh-HK': '九巴、龍運、城巴及新大嶼山巴士的資料庫沒有路線{route}。',
   },
   busCredit: {
-    en: 'KMB and Long Win arrival times: Transport Department open data.',
-    'zh-HK': '九巴及龍運到站時間：運輸署開放數據。',
+    en: 'KMB and Long Win arrival times: Transport Department open data. Citybus arrival times: Citybus open data. New Lantao Bus arrival times: New Lantao Bus open data.',
+    'zh-HK':
+      '九巴及龍運到站時間：運輸署開放數據。城巴到站時間：城巴開放數據。新大嶼山巴士到站時間：新大嶼山巴士開放數據。',
   },
   changeCrossings: { en: 'Change crossings', 'zh-HK': '更改管制站' },
   otherCrossings: {
@@ -151,9 +152,9 @@ export const STRINGS = {
   officialTitle: { en: 'Official pages', 'zh-HK': '官方網頁' },
   loading: { en: 'Loading.', 'zh-HK': '載入中。' },
   credit: {
-    en: 'Data: Immigration Department and Transport Department, Government of the Hong Kong Special Administrative Region, via DATA.GOV.HK. Rights in the original data belong to the Government and the respective providers. This independent project has no government endorsement.',
+    en: 'Data: Immigration Department and Transport Department, Government of the Hong Kong Special Administrative Region, and Citybus and New Lantao Bus, via DATA.GOV.HK. Rights in the original data belong to the Government and the respective providers. This independent project has no government endorsement.',
     'zh-HK':
-      '資料來源：香港特別行政區政府入境事務處及運輸署，經DATA.GOV.HK提供。原創資料的版權屬於政府及各有關機構。本獨立計劃並無政府認可。',
+      '資料來源：香港特別行政區政府入境事務處及運輸署，以及城巴和新大嶼山巴士，經DATA.GOV.HK提供。原創資料的版權屬於政府及各有關機構。本獨立計劃並無政府認可。',
   },
 } satisfies Record<string, Copy>
 

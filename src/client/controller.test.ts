@@ -35,6 +35,7 @@ const HUANGGANG = {
 }
 const B10: ResolvedRoute = {
   route: 'B10',
+  company: 'KMB',
   serviceTypes: { O: '1', I: '1' },
   towardsPort: 'O',
   stops: { O: [KWAI_FONG, HUANGGANG], I: [HUANGGANG, KWAI_FONG] },
@@ -357,6 +358,55 @@ describe('My bus', () => {
 
     const saved = JSON.parse(readStored(storage, BUS_ROUTE_KEY) ?? 'null')
     expect(saved.route).toBe('B9')
+  })
+
+  it('shows a Citybus route by its inbound run on the way to the port, and saves its company', async () => {
+    const port = { id: '003939', nameEn: 'Huanggang Port', nameZh: '皇崗口岸' }
+    const island = {
+      id: '001382',
+      nameEn: 'Siu Sai Wan (Island Resort)',
+      nameZh: '小西灣 (藍灣半島)',
+    }
+    // Citybus runs B13 from the port to the island, so the way to the port is its inbound run.
+    const b13: ResolvedRoute = {
+      route: 'B13',
+      company: 'CTB',
+      serviceTypes: { O: '1', I: '1' },
+      towardsPort: 'I',
+      stops: { O: [port, island], I: [island, port] },
+    }
+    const { board, storage } = setup({
+      resolveRoute: async () => b13,
+      loadTimes: async () => ({
+        generated_timestamp: '2026-12-16T10:52:00+08:00',
+        data: [
+          { dir: 'I', seq: 1, eta: '2026-12-16T10:55:00+08:00', rmk_en: '' },
+          { dir: 'I', seq: 2, eta: '2026-12-16T11:05:00+08:00', rmk_en: '' },
+        ],
+      }),
+    })
+    await board.chooseRoute('b13')
+
+    expect(board.model().terminus).toEqual(port)
+    expect(board.model().bus).toMatchObject({
+      status: 'times',
+      rows: [
+        {
+          stop: island,
+          times: [{ at: '2026-12-16T10:55:00+08:00', scheduled: false }],
+        },
+        {
+          stop: port,
+          times: [{ at: '2026-12-16T11:05:00+08:00', scheduled: false }],
+        },
+      ],
+    })
+    expect(
+      JSON.parse(readStored(storage, BUS_ROUTE_KEY) ?? 'null'),
+    ).toMatchObject({
+      route: 'B13',
+      company: 'CTB',
+    })
   })
 })
 

@@ -3,12 +3,16 @@ import { expect, test, type Page } from '@playwright/test'
 /**
  * The board in a real browser. The Immigration Department feed is answered at /api/reading,
  * the KMB feed at its own address, and the clock is fixed to Hong Kong time. Nothing leaves the machine.
+ * The Citybus and New Lantao Bus feeds are answered only to say that they list nothing.
+ * bus-feeds.spec.ts covers them.
  */
 
 type Queues = Record<string, readonly [number, number] | null>
 
 const CHECKED_AT = '2026-12-16T10:16:04Z'
 const KMB = 'https://data.etabus.gov.hk/v1/transport/kmb/'
+/** The host of the Citybus and New Lantao Bus feeds. */
+const RT = 'https://rt.data.gov.hk/'
 const KWAI_FONG = [
   '376B94FDBA371A25',
   'Kwai Fong (Kwai Tsui Estate) Bus Terminus',
@@ -204,15 +208,31 @@ async function mockKmb(page: Page, mock: KmbMock = {}) {
   })
 }
 
+/** The Citybus and New Lantao Bus feeds, each listing no route, so that a route is missing from every feed. */
+const otherFeedsListNothing = (page: Page) =>
+  page.route(`${RT}**`, (route) =>
+    route.fulfill({
+      json: route.request().url().includes('/nlb/')
+        ? { routes: [] }
+        : {
+            type: 'Fixture',
+            version: '2.0',
+            generated_timestamp: '',
+            data: {},
+          },
+    }),
+  )
+
 /** Loads the board at a fixed Hong Kong time. */
 async function open(page: Page, time = '18:16:04', query = '') {
   await page.clock.install({ time: new Date(`2026-12-16T${time}+08:00`) })
   await page.goto(`/${query}`)
 }
 
-// Tests that do not mock the bus feed must not reach the real one.
+// Tests that do not mock the bus feeds must not reach the real ones.
 test.beforeEach(async ({ page }) => {
   await page.route(`${KMB}**`, (route) => route.abort('connectionrefused'))
+  await page.route(`${RT}**`, (route) => route.abort('connectionrefused'))
 })
 
 const card = (page: Page, name: string) =>
@@ -1021,6 +1041,7 @@ test.describe('My bus', () => {
     await mockReading(page)
     const kmb: KmbMock = {}
     await mockKmb(page, kmb)
+    await otherFeedsListNothing(page)
     await open(page, '10:52:04')
     await expect(page.locator('.stop')).toHaveCount(4)
 
@@ -1039,26 +1060,27 @@ test.describe('My bus', () => {
     )
     await expect(page.locator('#bus-body')).toContainText('Loading')
 
-    // B9 is not in the mocked route list, so the lookup ends by saying so.
+    // B9 is in neither mocked feed, so the lookup ends by saying so.
     await expect(page.locator('#bus-body')).toContainText(
-      'Route B9 is not in the KMB and Long Win feed',
+      'Route B9 is not in the KMB, Long Win, Citybus or New Lantao Bus feeds',
     )
     await staleAnswer
     await expect(page.locator('.stop')).toHaveCount(0)
   })
 
-  test('T15 says when a route is not in the feed, and keeps the crossing cards', async ({
+  test('T15 says when a route is in no feed, and keeps the crossing cards', async ({
     page,
   }) => {
     await mockReading(page, { reply: () => reading({ LWS: [0, 0] }) })
     await mockKmb(page, { listed: false })
+    await otherFeedsListNothing(page)
     await open(page, '10:52:04')
 
-    await page.getByLabel('Route', { exact: true }).fill('A11')
+    await page.getByLabel('Route', { exact: true }).fill('B99')
     await page.getByRole('button', { name: 'Use route' }).click()
 
     await expect(page.locator('#bus-body')).toContainText(
-      'Route A11 is not in the KMB and Long Win feed',
+      'Route B99 is not in the KMB, Long Win, Citybus or New Lantao Bus feeds',
     )
     await expect(page.locator('.stop')).toHaveCount(0)
     await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
