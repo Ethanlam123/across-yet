@@ -1106,20 +1106,24 @@ test('T23 @smoke nothing on the page moves when the reading, a band or the bus t
   expect(await layout(page)).toEqual(wide)
 
   // Back on a wide card, fresh stickers are the same height as the stretched ones, so the stretch kept
-  // the cards still. Then a card that changes width fits its word again: small on the phone, full size
-  // on the wide card.
+  // the cards still.
   code = 0
   await page.clock.fastForward('00:46')
   await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
-  const fullWord = (await wordSizes(page))[0]
+  expect(await layout(page)).toEqual(wide)
+
+  // A card that changes width fits its word again: on the phone the word is smaller, and back on the
+  // wide card it has the size it was first given there.
   code = 2
   await page.clock.fastForward('00:46')
   await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'very-busy')
+  const wideWord = (await wordSizes(page))[0]
   await page.setViewportSize({ width: 360, height: 664 })
   await expect.poll(() => layout(page)).toEqual(phone)
+  expect((await wordSizes(page))[0]).toBeLessThan(wideWord ?? 0)
   await page.setViewportSize({ width: 1280, height: 720 })
   await expect.poll(() => layout(page)).toEqual(wide)
-  await expect.poll(async () => (await wordSizes(page))[0]).toBe(fullWord)
+  await expect.poll(async () => (await wordSizes(page))[0]).toBe(wideWord)
 })
 
 test.describe('My bus', () => {

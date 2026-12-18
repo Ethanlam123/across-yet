@@ -66,6 +66,9 @@ export function fitStatus(sticker: HTMLElement | null): void {
   const word = sticker.querySelector<HTMLElement>('.status-word')
   if (word === null || word.parentElement === null) return
   const box = word.parentElement
+  // A sticker is stamped in at a scale, and an engine may scale a line of text and its box alike or not.
+  // Measured mid-stamp the word came out a little too wide, so the scale is set aside while it is measured.
+  sticker.style.setProperty('transform', 'none', 'important')
   sticker.style.removeProperty('--fit')
   // Measured on one line, the word's text is the need. Pushed far past its line, the box it sits in is
   // exactly the room, where a word that fits would make the box as narrow as itself.
@@ -88,6 +91,7 @@ export function fitStatus(sticker: HTMLElement | null): void {
     wanted = need()
   }
   word.style.whiteSpace = ''
+  sticker.style.removeProperty('transform')
 }
 
 const SVG = 'http://www.w3.org/2000/svg'
