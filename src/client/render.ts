@@ -21,7 +21,7 @@ import {
 } from './board.ts'
 import type { BusState, Stop } from './bus.ts'
 import type { Model } from './controller.ts'
-import { el, icon, paint } from './dom.ts'
+import { el, fitStatus, icon, paint } from './dom.ts'
 import {
   BAND,
   DIRECTION_LINE,
@@ -99,7 +99,7 @@ function nameNode(crossing: Crossing): readonly (Node | string)[] {
 }
 
 /** The status cell: a word in both languages and a shape, on the colour of its band. */
-function statusNode(band: Band, lang: Lang): Node {
+function statusNode(band: Band, lang: Lang): HTMLElement {
   const [first, second] = languages(lang)
   return el(
     'div',
@@ -208,7 +208,9 @@ function rebuildText(
 function paintStatus(part: CardParts, card: Card, lang: Lang): void {
   const t = text(lang)
   const { band, hours, conflict, rebuildStale, rebuiltAt } = card
-  paint(part.status, `${band}|${lang}`, statusNode(band, lang))
+  const sticker = statusNode(band, lang)
+  // A new sticker is measured for its card before the browser draws it.
+  if (paint(part.status, `${band}|${lang}`, sticker)) fitStatus(sticker)
   paint(part.hours, `${JSON.stringify(hours)}|${lang}`, hoursNode(hours, t))
   paint(
     part.conflict,
@@ -520,7 +522,19 @@ export function createView(
 
   let cardsKey = ''
   let parts: readonly CardParts[] = []
+  // A card that changes width, by a turn of the phone or a resize, fits its word again. The hours region
+  // stands in for the card's width: fitting the word changes the status region's own height, and a resize
+  // notification must never resize what it watches.
+  const refit = new ResizeObserver((entries) => {
+    for (const { target } of entries)
+      fitStatus(
+        target.parentElement?.querySelector<HTMLElement>(
+          '.status-region > .status',
+        ) ?? null,
+      )
+  })
   function buildCards(codes: readonly BoardCode[]): void {
+    refit.disconnect()
     // A region with `live` is announced by screen readers when its content changes.
     const region = (name: string, live = false): HTMLElement =>
       el('div', {
@@ -536,6 +550,7 @@ export function createView(
       const conflict = region('conflict')
       const status = region('status', true)
       const hours = region('hours', true)
+      refit.observe(hours)
       const other = region('other', true)
       const warn = region('warn')
       const provider = el('p', { className: 'provider-note' })

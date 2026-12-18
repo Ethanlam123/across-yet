@@ -1,3 +1,4 @@
+import { WAIT_BANDS } from '../shared/board.ts'
 import type { Band } from '../shared/queue.ts'
 
 type Child = Node | string | null | undefined | false
@@ -39,7 +40,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
- * Replaces a region's content only when its key changes.
+ * Replaces a region's content only when its key changes, and says whether it did.
  * An unchanged region keeps its nodes, so focus inside it is not lost and screen readers are
  * not told the same thing twice.
  */
@@ -47,11 +48,46 @@ export function paint(
   region: Element,
   key: string,
   ...nodes: readonly Child[]
-): void {
-  if (region.getAttribute('data-key') === key) return
+): boolean {
+  if (region.getAttribute('data-key') === key) return false
   region.setAttribute('data-key', key)
   region.replaceChildren()
   for (const node of nodes) append(region, node)
+  return true
+}
+
+/**
+ * Sets `--fit` on a status sticker whose band's word is wider than its line, so that the word sits on one
+ * line whatever face the device has. A word that fits is left at its full size. The long words are left
+ * alone: their rule keeps them smaller and lets them wrap, so they are never measured.
+ */
+export function fitStatus(sticker: HTMLElement | null): void {
+  if (sticker === null || !WAIT_BANDS.has(sticker.dataset.band as Band)) return
+  const word = sticker.querySelector<HTMLElement>('.status-word')
+  if (word === null || word.parentElement === null) return
+  const box = word.parentElement
+  sticker.style.removeProperty('--fit')
+  // Measured on one line, the word's text is the need. Pushed far past its line, the box it sits in is
+  // exactly the room, where a word that fits would make the box as narrow as itself.
+  word.style.whiteSpace = 'nowrap'
+  word.style.paddingRight = '1000px'
+  // Half a pixel is left spare, so no rounding on the device puts the word on a second line.
+  const room = box.getBoundingClientRect().width - 0.5
+  word.style.paddingRight = ''
+  const text = document.createRange()
+  const need = (): number => {
+    text.selectNodeContents(word)
+    return text.getBoundingClientRect().width
+  }
+  let size = parseFloat(getComputedStyle(word).fontSize)
+  // A word's width is close to proportional to its size, so the first pass does nearly all of it. Each
+  // pass looks at what the last one set, which also settles a letter-spacing that does not scale.
+  for (let wanted = need(), pass = 0; wanted > room && pass < 8; pass++) {
+    size *= room / wanted
+    sticker.style.setProperty('--fit', `${size}px`)
+    wanted = need()
+  }
+  word.style.whiteSpace = ''
 }
 
 const SVG = 'http://www.w3.org/2000/svg'

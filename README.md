@@ -1,6 +1,6 @@
 # Across yet
 
-A one-page board for crossing between Hong Kong and Shenzhen. It shows whether two crossings are open, what Hong Kong Immigration last reported and when, and when the next buses on one KMB, Long Win, Citybus or New Lantao Bus route arrive. Under the two cards sit the selectors that change them, then a strip shows the other crossings at a glance, and each card also shows its status for the other direction.
+A one-page board for crossing between Hong Kong and Shenzhen. It shows whether two crossings are open, what Hong Kong Immigration last reported and when, and when the next buses on one KMB, Long Win, Citybus or New Lantao Bus route arrive. Under the two cards sit the selectors that change them, then a strip shows the other crossings at a glance, and each card also shows its status for the other direction. The crossing cards and the strip do not move when the data arrives or a status changes.
 
 The requirements, the evidence behind them and every decision are in [HK-SZ-Crossing-Assistant-PRD.md](HK-SZ-Crossing-Assistant-PRD.md).
 

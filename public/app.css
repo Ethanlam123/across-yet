@@ -441,6 +441,26 @@ a:hover {
   }
 }
 
+/*
+ * A card's sticker is as tall as a band's in every state, so the first reading never made a card taller and
+ * moved everything under it. The long words below are set smaller.
+ *
+ * Its padding and its shape are in pixels, not in rem, so that a text-only zoom does not take the word's
+ * room: the word itself does not grow under one. At the default text size these are the tokens' values.
+ */
+.status-region > .status {
+  padding: 12px;
+  gap: 12px;
+  min-height: calc(
+    var(--text-status) + 1.25rem + var(--space-1) + 24px + var(--edge) * 2
+  );
+}
+
+.status-region > .status svg {
+  width: 32px;
+  height: 32px;
+}
+
 .status[data-band='normal'] {
   background-color: var(--normal);
 }
@@ -479,7 +499,8 @@ a:hover {
 
 .status-word {
   display: block;
-  font-size: var(--text-status);
+  /* The script writes a smaller size into `--fit` for a band's word that would wrap. */
+  font-size: var(--fit, var(--text-status));
   overflow-wrap: anywhere;
 }
 
@@ -593,6 +614,7 @@ a:hover {
 }
 
 .other-region {
+  container-type: inline-size;
   padding: var(--space-3) var(--space-4) 0;
 }
 
@@ -612,6 +634,18 @@ a:hover {
   min-width: 0;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+/*
+ * On a narrow card a wide status would drop under the label and make the line taller, so there every
+ * status sits under the label. From 20rem Normal, Busy, Very busy and Unavailable fit beside it; the long
+ * words may still take a line of their own.
+ */
+@container (width < 20rem) {
+  .other-direction {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .provider-note {
@@ -759,7 +793,11 @@ a:hover {
 }
 
 .bus-heading {
+  display: flex;
+  align-items: center;
   margin: var(--space-3) 0 0;
+  /* Room for two lines before the route's last stop is known, so the page below does not move when it is. */
+  min-height: calc(3em + var(--space-2) + var(--rule));
   padding-bottom: var(--space-2);
   border-bottom: var(--rule) solid var(--ink);
   font-size: 1.125rem;
@@ -815,10 +853,10 @@ a:hover {
   line-height: 1.3;
 }
 
+/* At the list's own size, so a stop with no bus is as tall as a stop with a time. */
 .eta-empty {
   color: var(--ink-soft);
   font-family: var(--font-sans);
-  font-size: var(--text-body);
   font-weight: 500;
 }
 
@@ -833,15 +871,20 @@ a:hover {
   text-underline-offset: 0.2em;
 }
 
-/* The list's space is held from the first paint, so the page below does not jump when the times arrive. */
+/*
+ * The list's space is held from the first paint and through a failure, so the page below does not jump when
+ * the times arrive or drop out. It is the height of B10's four stops towards 皇崗口岸, with the data time
+ * and a two-line legend.
+ */
 .bus-body {
   display: grid;
   align-content: center;
 }
 
 .bus-body[data-state='loading'],
-.bus-body[data-state='times'] {
-  min-height: 23.2rem;
+.bus-body[data-state='times'],
+.bus-body[data-state='unavailable'] {
+  min-height: 25.2rem;
 }
 
 .bus-body .note {
@@ -915,12 +958,15 @@ a:hover {
   list-style: none;
 }
 
+/*
+ * The status sits under the name at every width. Beside it, a wider status dropped onto its own line and
+ * made the row taller, so a new reading moved everything under the strip.
+ */
 .strip-item {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
   padding: var(--space-3) 0;
   border-top: var(--rule) solid var(--ink);
   font-size: var(--text-small);
@@ -934,25 +980,16 @@ a:hover {
 
 /* A warning inside a strip item takes its own line, under the name and the status. */
 .strip-item > .conflict {
-  flex-basis: 100%;
   padding: 0 0 0 var(--space-2);
   font-weight: 400;
 }
 
-/* From tablet width the strip is a grid, and each crossing's status sits under its name. */
+/* From tablet width the strip is a grid. */
 @media (min-width: 30rem) {
   .strip-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0 var(--space-5);
-  }
-
-  .strip-item {
-    flex-direction: column;
-    /* A column that wraps would put the warning in a column of its own, over the next crossing. */
-    flex-wrap: nowrap;
-    align-items: flex-start;
-    justify-content: flex-start;
   }
 }
 

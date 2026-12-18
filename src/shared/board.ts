@@ -2,7 +2,11 @@ import type { HoursStatus } from './hours.ts'
 import type { Band } from './queue.ts'
 
 /** Codes 0, 1 and 2 say how long the queue is. The other codes make no such claim. */
-const WAIT_BANDS: ReadonlySet<Band> = new Set(['normal', 'busy', 'very-busy'])
+export const WAIT_BANDS: ReadonlySet<Band> = new Set([
+  'normal',
+  'busy',
+  'very-busy',
+])
 
 /** Provisional until a week of use confirms how often the provider rebuilds its file (PRD D14). */
 export const REBUILD_WARN_MINUTES = 30

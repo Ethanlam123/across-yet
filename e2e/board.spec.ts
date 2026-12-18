@@ -54,6 +54,8 @@ interface ReadingMock {
   firstDelayMs?: number
   /** Every request waits this long while it is set. */
   delayMs?: number
+  /** The first request waits until this promise resolves. */
+  firstGate?: Promise<void>
   abort?: boolean
 }
 
@@ -64,6 +66,7 @@ async function mockReading(page: Page, mock: ReadingMock = {}) {
     const first = requests++ === 0
     urls.push(route.request().url())
     if (mock.abort) return route.abort('connectionrefused')
+    if (first && mock.firstGate) await mock.firstGate
     const delay = (first && mock.firstDelayMs) || mock.delayMs
     if (delay) await new Promise((done) => setTimeout(done, delay))
     await route.fulfill({
@@ -83,6 +86,10 @@ interface KmbMock {
   etaDelayMs?: number
   /** The route list answers this slowly while it is set. */
   lookupDelayMs?: number
+  /** The first request of any kind waits until this promise resolves. */
+  firstGate?: Promise<void>
+  /** Arrival answers wait until this promise resolves while it is set. */
+  etaGate?: Promise<void>
 }
 
 const eta = (seq: number, etaSeq: number, time: string, remark = '') => ({
@@ -125,11 +132,14 @@ async function mockKmb(page: Page, mock: KmbMock = {}) {
     generated_timestamp: '',
     data,
   })
+  let requests = 0
   await page.route(`${KMB}**`, async (route) => {
     const path = new URL(route.request().url()).pathname.slice(
       '/v1/transport/kmb/'.length,
     )
     if (mock.abort) return route.abort('connectionrefused')
+    if (requests++ === 0 && mock.firstGate) await mock.firstGate
+    if (path.startsWith('route-eta/') && mock.etaGate) await mock.etaGate
     const delay =
       path === 'route/'
         ? mock.lookupDelayMs
@@ -479,12 +489,13 @@ test.describe('the crossing cards', () => {
     page,
   }) => {
     await mockReading(page, {
-      reply: () => reading({ LWS: [0, 0], LSC: [1, 1] }),
+      reply: () => reading({ LWS: [0, 0], LSC: [2, 2] }),
     })
     await page.setViewportSize({ width: 320, height: 640 })
     await open(page, '18:16:04')
 
-    await expect(bandOf(page, 'Lok Ma Chau')).toContainText('Busy')
+    await expect(bandOf(page, 'Lok Ma Chau')).toContainText('Very busy')
+    const wordBefore = await wordSizes(page)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     )
@@ -508,6 +519,18 @@ test.describe('the crossing cards', () => {
       document.documentElement.style.fontSize = '200%'
     })
     await fits(320)
+    // The status word does not grow, because it is the largest text on the page. The card is narrower at
+    // 200%, so a band's word is set smaller to stay whole on one line, and never below half its size.
+    // A card looks at its word again in the frame after its width changes.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    )
+    const wordAfter = await wordSizes(page)
+    for (const [index, size] of wordAfter.entries())
+      expect(size).toBeGreaterThanOrEqual((wordBefore[index] ?? 0) / 2)
     await page.setViewportSize({ width: 360, height: 640 })
     await fits(360)
     await page.getByRole('button', { name: '繁體中文' }).click()
@@ -937,6 +960,166 @@ test.describe('the crossing cards', () => {
     )
     await expect(page.getByRole('button', { name: 'Update' })).toBeVisible()
   })
+})
+
+/** A promise that the test settles by hand, so that an answer can be held back without a timer. */
+function deferred() {
+  const held: { release?: () => void } = {}
+  const promise = new Promise<void>((done) => {
+    held.release = done
+  })
+  return { promise, release: () => held.release?.() }
+}
+
+/** Where every part of the page sits: its top and height on the page, and the page's own height. */
+const layout = (page: Page) =>
+  page.evaluate(() => {
+    const box = (node: Element) => {
+      const { top, height } = node.getBoundingClientRect()
+      return [Math.round(top + scrollY), Math.round(height)]
+    }
+    return [
+      document.documentElement.scrollHeight,
+      ...[
+        ...document.querySelectorAll(
+          '#cards, .card, .panel, #bus-body, .credit',
+        ),
+      ].map(box),
+    ]
+  })
+
+/** How many lines each card's status word takes. */
+const wordLines = (page: Page) =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll('.status-region .status-word:first-child'),
+    ].map((node) =>
+      Math.round(
+        node.getBoundingClientRect().height /
+          parseFloat(getComputedStyle(node).fontSize),
+      ),
+    ),
+  )
+
+/** The size each card's status word is set at right now, in pixels. */
+const wordSizes = (page: Page) =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll('.status-region .status-word:first-child'),
+    ].map((node) => parseFloat(getComputedStyle(node).fontSize)),
+  )
+
+test('T23 @smoke nothing on the page moves when the reading, a band or the bus times change', async ({
+  page,
+}) => {
+  // On a phone the page moved by itself while its data arrived, and again whenever a reading changed.
+  const readingGate = deferred()
+  const lookupGate = deferred()
+  const timesGate = deferred()
+  let code: number | null = 0
+  const feed: ReadingMock = {
+    firstGate: readingGate.promise,
+    // The file was rebuilt 5 minutes ago, so no warning about its age is part of the comparison.
+    reply: () =>
+      reading(
+        Object.fromEntries(
+          ['LWS', 'LSC', 'HGP', 'SBC', 'HYW', 'MKT'].map((name) => [
+            name,
+            code === null ? null : [code, code],
+          ]),
+        ),
+        5,
+      ),
+  }
+  const bus: KmbMock = {
+    firstGate: lookupGate.promise,
+    etaGate: timesGate.promise,
+  }
+  await mockReading(page, feed)
+  await mockKmb(page, bus)
+  // 360 px: a phone of the PRD's size, narrow enough that no face sets a status beside its label.
+  await page.setViewportSize({ width: 360, height: 664 })
+  // The bus fixture's times are for 10:52.
+  await open(page, '10:52:04')
+  await expect(page.locator('#strip .strip-item')).toHaveCount(4)
+  const phone = await layout(page)
+
+  // The first reading, then the route's name, then Busy, Very busy and a missing entry.
+  readingGate.release()
+  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+  expect(await layout(page)).toEqual(phone)
+  lookupGate.release()
+  await expect(page.locator('#bus-heading')).toContainText('towards')
+  expect(await layout(page)).toEqual(phone)
+  const bands: readonly (readonly [number | null, string])[] = [
+    [1, 'busy'],
+    [2, 'very-busy'],
+    [null, 'unavailable'],
+    [2, 'very-busy'],
+  ]
+  for (const [next, band] of bands) {
+    code = next
+    await page.clock.fastForward('00:46')
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', band)
+    expect(await layout(page)).toEqual(phone)
+  }
+
+  // Wider than any device's face draws it. Once the card widens it looks at its word again, sets it
+  // smaller still and keeps it on one line.
+  await page.evaluate(() =>
+    document
+      .querySelectorAll<HTMLElement>('.status:not(.chip)')
+      .forEach((sticker) => {
+        sticker.style.letterSpacing = '0.3em'
+      }),
+  )
+
+  // The bus times on a wide screen, where no name wraps: as they arrive, when a stop has no bus
+  // left, and when the feed fails.
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect.poll(() => wordLines(page)).toEqual([1, 1])
+  const wide = await layout(page)
+  // The page's clock has moved on since 10:52, so the fixture's data time moves with it.
+  bus.generated = '2026-12-16T10:55:00+08:00'
+  timesGate.release()
+  await expect(page.locator('.stop')).toHaveCount(4)
+  expect(await layout(page)).toEqual(wide)
+  const list = await page
+    .locator('.stops')
+    .evaluate((node) => node.getBoundingClientRect().height)
+  bus.records = EXAMPLE_RECORDS.filter((record) => record.seq !== 1)
+  await page.clock.fastForward('00:46')
+  await expect(page.locator('.eta-empty')).toHaveCount(1)
+  // The list's own height: a shorter stop inside it would not move anything the page's layout shows.
+  expect(
+    await page
+      .locator('.stops')
+      .evaluate((node) => node.getBoundingClientRect().height),
+  ).toBe(list)
+  expect(await layout(page)).toEqual(wide)
+  // A failed refresh keeps the last times until they are five minutes old.
+  bus.abort = true
+  await page.clock.fastForward('05:30')
+  await expect(page.locator('#bus-body')).toContainText(
+    'Bus times are unavailable',
+  )
+  expect(await layout(page)).toEqual(wide)
+
+  // Back on a wide card, fresh stickers are the same height as the stretched ones, so the stretch kept
+  // the cards still. Then a card that changes width fits its word again: small on the phone, full size
+  // on the wide card.
+  code = 0
+  await page.clock.fastForward('00:46')
+  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+  const fullWord = (await wordSizes(page))[0]
+  code = 2
+  await page.clock.fastForward('00:46')
+  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'very-busy')
+  await page.setViewportSize({ width: 360, height: 664 })
+  await expect.poll(() => layout(page)).toEqual(phone)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect.poll(() => layout(page)).toEqual(wide)
+  await expect.poll(async () => (await wordSizes(page))[0]).toBe(fullWord)
 })
 
 test.describe('My bus', () => {
