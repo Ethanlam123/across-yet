@@ -1,27 +1,14 @@
-/* global Buffer, Request, URL, console */
+/* global Buffer, Request, URL, console, process */
 // A local stand-in for Vercel that needs no login: the static page and the reading route.
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-
-// The handler's imports end in `.js` although the files are `.ts`, so Node cannot load them as they are. Bundle them in memory.
-const { outputFiles } = await build({
-  entryPoints: [
-    fileURLToPath(new URL('../src/worker/index.ts', import.meta.url)),
-  ],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-})
-const { default: handler } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
-)
+import { handler } from './handler.mjs'
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url))
-const PORT = 8787
+// Another checkout of the repository may be testing on the default port, so it can be moved.
+const PORT = Number(process.env.PORT) || 8787
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',

@@ -23,6 +23,12 @@ import type { BusState, Stop } from './bus.ts'
 import type { Model } from './controller.ts'
 import { el, fitStatus, icon, paint } from './dom.ts'
 import {
+  HOME_STATIONS,
+  trainRows,
+  type TrainRow,
+  type TrainState,
+} from './train.ts'
+import {
   BAND,
   DIRECTION_LINE,
   DIRECTION_NAME,
@@ -40,6 +46,7 @@ export interface Handlers {
   onPin(index: 0 | 1, code: BoardCode): void
   onClear(): void
   onRoute(typed: string): void
+  onStation(station: string): void
 }
 
 /** One crossing card, split into regions so each is repainted only when its own content changes. */
@@ -330,15 +337,47 @@ function scheduledMark(lang: Lang): Node {
   )
 }
 
+/** Three dashed tickets that hold the places of times until the feed answers. */
+function blankTickets(): readonly Node[] {
+  return ['--:--', '--:--', '--:--'].map((blank) =>
+    el('li', {
+      className: 'eta eta-blank',
+      attrs: { 'aria-hidden': 'true' },
+      text: blank,
+    }),
+  )
+}
+
+/** A stop's row: its name above its tickets. */
+function stopRow(
+  stop: Stop,
+  lang: Lang,
+  className: string,
+  etas: readonly Node[],
+): Node {
+  return el(
+    'li',
+    { className },
+    el('p', {
+      className: 'stop-name',
+      text: bilingual(lang, stop.nameEn, stop.nameZh),
+    }),
+    el(
+      'ol',
+      { className: 'etas', attrs: { 'aria-label': text(lang)('nextBuses') } },
+      ...etas,
+    ),
+  )
+}
+
 function stopNode(
   stop: Stop,
   times: readonly { readonly at: string; readonly scheduled: boolean }[],
   lang: Lang,
 ): Node {
-  const t = text(lang)
   const etas: Node[] =
     times.length === 0
-      ? [el('li', { className: 'eta eta-empty', text: t('noBusDue') })]
+      ? [el('li', { className: 'eta eta-empty', text: text(lang)('noBusDue') })]
       : times.map(({ at, scheduled }) =>
           el(
             'li',
@@ -347,22 +386,14 @@ function stopNode(
             scheduled ? scheduledMark(lang) : null,
           ),
         )
-  return el(
-    'li',
-    { className: 'stop' },
-    el('p', {
-      className: 'stop-name',
-      text: bilingual(lang, stop.nameEn, stop.nameZh),
-    }),
-    el(
-      'ol',
-      { className: 'etas', attrs: { 'aria-label': t('nextBuses') } },
-      ...etas,
-    ),
-  )
+  return stopRow(stop, lang, 'stop', etas)
 }
 
-function busNodes(state: BusState, lang: Lang): readonly Node[] {
+function busNodes(
+  state: BusState,
+  stops: readonly Stop[],
+  lang: Lang,
+): readonly Node[] {
   const t = text(lang)
   if (state.status === 'not-in-feed') {
     return [
@@ -372,9 +403,28 @@ function busNodes(state: BusState, lang: Lang): readonly Node[] {
       }),
     ]
   }
-  if (state.status === 'loading' || state.status === 'unavailable') {
-    const key = state.status === 'loading' ? 'loading' : 'busUnavailable'
-    return [el('p', { className: 'note', text: t(key) })]
+  if (state.status === 'unavailable')
+    return [el('p', { className: 'note', text: t('busUnavailable') })]
+  if (state.status === 'loading') {
+    // The route is still being looked up, so its stops are not known yet.
+    if (stops.length === 0)
+      return [el('p', { className: 'note', text: t('loading') })]
+    // The stops are known before their times. Their rows, with blank tickets, have the list's exact height,
+    // so a name that wraps on a narrow phone no longer moves the page when the times arrive.
+    return [
+      el(
+        'ul',
+        { className: 'stops' },
+        ...stops.map((stop) =>
+          stopRow(stop, lang, 'stop-skeleton', blankTickets()),
+        ),
+      ),
+      el('p', {
+        className: 'bus-data-time',
+        text: t('busDataTime', { time: '--:--:--' }),
+      }),
+      el('p', { className: 'bus-legend', text: t('scheduledLegend') }),
+    ]
   }
   return [
     el(
@@ -395,6 +445,104 @@ function busAnnouncement(state: BusState, t: Text): string {
   if (state.status === 'not-in-feed')
     return t('notInFeed', { route: state.route })
   return state.status === 'unavailable' ? t('busUnavailable') : ''
+}
+
+/**
+ * The tickets of one train row. Until an answer can be shown, three dashed tickets hold their places,
+ * so the row keeps its height from the first paint.
+ */
+function trainTickets(
+  row: TrainRow,
+  state: TrainState,
+  lang: Lang,
+): readonly Node[] {
+  const line =
+    state.status === 'times' ? state.lines[row.crossing.code] : undefined
+  if (line === undefined) return blankTickets()
+  // This crossing's own station could not be read, while another's could.
+  if (line === null)
+    return [
+      el('li', {
+        className: 'eta eta-empty',
+        text: text(lang)('trainTimesUnavailable'),
+      }),
+    ]
+  return line.times.length === 0
+    ? [el('li', { className: 'eta eta-empty', text: text(lang)('noTrainDue') })]
+    : line.times.map((at) =>
+        el(
+          'li',
+          { className: 'eta' },
+          el('time', { attrs: { datetime: at }, text: clockText(at) }),
+        ),
+      )
+}
+
+/** One rail crossing: its name, then where its trains leave, the next ones as tickets, and the published last train. */
+function trainRowNode(row: TrainRow, state: TrainState, lang: Lang): Node {
+  const t = text(lang)
+  return el(
+    'li',
+    { className: 'train-row' },
+    el('p', {
+      className: 'stop-name',
+      text: bilingual(lang, row.crossing.nameEn, row.crossing.nameZh),
+    }),
+    el(
+      'div',
+      { className: 'train-line' },
+      el('span', {
+        className: 'train-from',
+        text: t('trainsFrom', {
+          station: bilingual(lang, row.from.nameEn, row.from.nameZh),
+        }),
+      }),
+      el('span', {
+        className: 'train-last',
+        text: row.last === null ? '' : t('lastTrain', { time: row.last }),
+      }),
+      el(
+        'ol',
+        { className: 'etas', attrs: { 'aria-label': t('nextTrains') } },
+        ...trainTickets(row, state, lang),
+      ),
+    ),
+  )
+}
+
+/** The line under the rows. It is always there, so the panel keeps its height whatever the feed says. */
+function trainFootnote(state: TrainState, t: Text): string {
+  if (state.status === 'loading') return t('loading')
+  if (state.status !== 'times') return t('trainTimesUnavailable')
+  // On the way back two stations answer. The older of their data times is the honest one.
+  const oldest = Object.values(state.lines)
+    .flatMap((line) => (line === null ? [] : [line.dataTime]))
+    .sort()[0]
+  return t('trainDataTime', {
+    time: oldest === undefined ? '' : clockText(oldest, true),
+  })
+}
+
+function trainNodes(
+  rows: readonly TrainRow[],
+  state: TrainState,
+  lang: Lang,
+  t: Text,
+): readonly Node[] {
+  return [
+    el(
+      'ul',
+      { className: 'train-rows' },
+      ...rows.map((row) => trainRowNode(row, state, lang)),
+    ),
+    el('p', { className: 'train-data-time', text: trainFootnote(state, t) }),
+  ]
+}
+
+/** What a screen reader is told about the trains. The times themselves are not announced. */
+function trainAnnouncement(state: TrainState, t: Text): string {
+  if (state.status === 'notice') return t('trainNotice')
+  return state.status === 'unavailable' ? t('trainsUnavailable') : ''
 }
 
 /**
@@ -424,6 +572,12 @@ export function createView(
   const busBody = one<HTMLElement>('#bus-body')
   const busStatus = one<HTMLElement>('#bus-status')
   const routeInput = one<HTMLInputElement>('#route')
+  const trainPanel = one<HTMLElement>('#train-panel')
+  const trainNote = one<HTMLElement>('#train-note')
+  const trainBody = one<HTMLElement>('#train-body')
+  const trainStatus = one<HTMLElement>('#train-status')
+  const stationSelect = one<HTMLSelectElement>('#station')
+  const stationField = one<HTMLElement>('#station-field')
   const easyBoundary = one<HTMLAnchorElement>('#easy-boundary')
   const pinSelects = [
     one<HTMLSelectElement>('#pin-0'),
@@ -477,6 +631,9 @@ export function createView(
     event.preventDefault()
     handlers.onRoute(routeInput.value)
   })
+  stationSelect.addEventListener('change', () =>
+    handlers.onStation(stationSelect.value),
+  )
 
   let languageKey = ''
   function paintLanguage(lang: Lang): void {
@@ -518,6 +675,48 @@ export function createView(
       )
       select.value = pins[index] ?? ''
     })
+  }
+
+  let stationsKey = ''
+  function paintStations(lang: Lang, chosen: string): void {
+    const key = `${lang}|${chosen}`
+    if (stationsKey === key) return
+    stationsKey = key
+    stationSelect.replaceChildren(
+      ...HOME_STATIONS.map((station) =>
+        el(
+          'option',
+          { attrs: { value: station.code } },
+          bilingual(lang, station.nameEn, station.nameZh),
+        ),
+      ),
+    )
+    stationSelect.value = chosen
+  }
+
+  function paintTrains(model: Model, t: Text): void {
+    const { settings, trains } = model
+    const lang = settings.lang
+    const rows = trainRows(settings)
+    // No railway reaches a crossing on the board, so there is nothing this panel could say.
+    trainPanel.hidden = rows.length === 0
+    // On the way back the trains leave each crossing's own station, so the chosen one makes no difference.
+    stationField.hidden = settings.direction !== 'to-shenzhen'
+    paint(
+      trainNote,
+      `${JSON.stringify(trains)}|${lang}`,
+      trains.status === 'notice'
+        ? note('warn', t('trainNotice'), [t('mtrNotice'), trains.url])
+        : null,
+    )
+    paint(
+      trainBody,
+      // The rows come from the settings, which the state of the feed says nothing about.
+      `${JSON.stringify([rows, trains])}|${lang}`,
+      ...trainNodes(rows, trains, lang, t),
+    )
+    paint(trainStatus, `${trains.status}|${lang}`, trainAnnouncement(trains, t))
+    paintStations(lang, settings.station)
   }
 
   let cardsKey = ''
@@ -695,7 +894,7 @@ export function createView(
   }
 
   function paintBus(model: Model, t: Text): void {
-    const { settings, bus, terminus } = model
+    const { settings, bus, stops, terminus } = model
     const lang = settings.lang
     const heading =
       terminus === null
@@ -707,7 +906,12 @@ export function createView(
     busHeading.textContent = heading
     // The stylesheet holds the list's space while it loads or shows, so the page below does not jump.
     busBody.dataset.state = bus.status
-    paint(busBody, JSON.stringify([bus, lang]), ...busNodes(bus, lang))
+    // The rows of a loading list come from the stops, which the state of the feed says nothing about.
+    paint(
+      busBody,
+      JSON.stringify([bus, stops, lang]),
+      ...busNodes(bus, stops, lang),
+    )
     paint(
       busStatus,
       `${bus.status}|${settings.busRoute}|${lang}`,
@@ -743,5 +947,6 @@ export function createView(
       routeInput.value = settings.busRoute
     }
     paintBus(model, t)
+    paintTrains(model, t)
   }
 }

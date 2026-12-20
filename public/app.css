@@ -810,12 +810,15 @@ a:hover {
   list-style: none;
 }
 
-.stop {
+/* A row waiting for its times has the same box, so the list keeps its height. */
+.stop,
+.stop-skeleton {
   padding: var(--space-3) 0;
   border-top: var(--rule) solid var(--ink);
 }
 
-.stops .stop:first-child {
+.stops .stop:first-child,
+.stops .stop-skeleton:first-child {
   border-top: 0;
 }
 
@@ -860,6 +863,20 @@ a:hover {
   font-weight: 500;
 }
 
+/*
+ * On a phone three tickets with their timetable marks were a few pixels wider than a row, so the third wrapped
+ * to a second line and made the list taller than the rows that wait for it. Closer together they always fit.
+ */
+@media (max-width: 30rem) {
+  .etas {
+    gap: var(--space-2);
+  }
+
+  .eta {
+    padding: 0 0.25em;
+  }
+}
+
 /* The letter that marks a timetable time. The legend under the list explains it. */
 .tag {
   margin-left: 0.15em;
@@ -900,6 +917,101 @@ a:hover {
 }
 
 .bus-data-time {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-board);
+  font-size: var(--text-small);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * My train: a row for each rail crossing. The station, the published last train and three places for trains
+ * are laid out before the feed answers, so nothing moves when the trains arrive.
+ */
+.station-field {
+  flex: 0 1 16rem;
+}
+
+/* The field is a grid, so the browser's own rule for a hidden element would not hide it. */
+.station-field[hidden] {
+  display: none;
+}
+
+#train-note .warn {
+  margin-top: var(--space-3);
+}
+
+.train-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.train-row {
+  padding: var(--space-3) 0;
+  border-top: var(--rule) solid var(--ink);
+}
+
+.train-rows .train-row:first-child {
+  border-top: 0;
+}
+
+.train-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'from last'
+    'times times';
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  margin-top: var(--space-1);
+}
+
+.train-from,
+.train-last {
+  font-family: var(--font-board);
+  font-size: var(--text-small);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.train-from {
+  grid-area: from;
+  min-width: 0;
+}
+
+.train-last {
+  grid-area: last;
+  color: var(--ink-soft);
+}
+
+.train-line .etas {
+  grid-area: times;
+  margin-top: 0;
+}
+
+/* On a phone the station and the last train do not fit one line, so each takes its own. */
+@media (max-width: 30rem) {
+  .train-line {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'from'
+      'last'
+      'times';
+  }
+}
+
+/* A dashed ticket holds a train's place until the feed answers. */
+.eta-blank {
+  color: var(--ink-soft);
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.train-data-time {
   margin: var(--space-3) 0 0;
   font-family: var(--font-board);
   font-size: var(--text-small);

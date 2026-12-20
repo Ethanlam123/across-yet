@@ -9,6 +9,8 @@ import { expect, test, type Page } from '@playwright/test'
 const KMB = 'https://data.etabus.gov.hk/v1/transport/kmb/'
 const CTB = 'https://rt.data.gov.hk/v2/transport/citybus/'
 const NLB = 'https://rt.data.gov.hk/v2/transport/nlb/'
+/** The page asks for MTR’s train feed too. No test here mocks it. */
+const MTR = 'https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php'
 
 /** The reading route with Lo Wu answered, so that the cards beside the bus section have something to show. */
 async function mockReading(page: Page) {
@@ -203,11 +205,12 @@ async function open(page: Page, time = '10:52:04') {
   await page.goto('/')
 }
 
-// A test that does not mock the bus feeds must not reach the real ones.
+// A test that does not mock the bus feeds must not reach the real ones, and the train feed is never mocked here.
 test.beforeEach(async ({ page }) => {
   await page.route(`${KMB}**`, (route) => route.abort('connectionrefused'))
   await page.route(`${CTB}**`, (route) => route.abort('connectionrefused'))
   await page.route(`${NLB}**`, (route) => route.abort('connectionrefused'))
+  await page.route(`${MTR}?**`, (route) => route.abort('connectionrefused'))
 })
 
 test.describe('My bus with a Citybus route', () => {

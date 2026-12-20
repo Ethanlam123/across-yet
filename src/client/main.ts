@@ -9,6 +9,7 @@ import {
 import { createBoard, type Model } from './controller.ts'
 import { readReading } from './reading.ts'
 import { createView } from './render.ts'
+import { fetchTrainReplies } from './train.ts'
 import {
   BUS_ROUTE_KEY,
   readSettings,
@@ -81,6 +82,7 @@ function start(): void {
     loadReading,
     resolveRoute: (route) => resolveRoute(route, PORT_NAMES),
     loadTimes: fetchEtaReply,
+    loadTrains: fetchTrainReplies,
   })
   paintPage = createView(root, {
     onDirection: (direction) => void board.setDirection(direction),
@@ -89,6 +91,7 @@ function start(): void {
     onPin: (index, code) => board.setPin(index, code),
     onClear: () => void board.clear(),
     onRoute: (typed) => void board.chooseRoute(typed),
+    onStation: (station) => void board.setStation(station),
   })
 
   paintPage(board.model())

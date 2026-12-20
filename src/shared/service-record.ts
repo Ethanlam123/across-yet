@@ -34,6 +34,8 @@ export interface Crossing {
   readonly aliases: readonly string[]
   /** Names a bus feed uses for its stop at this crossing. */
   readonly portNames: readonly string[]
+  /** The MTR station at this crossing, when a railway reaches it. */
+  readonly railStation?: string
   /** Null when passenger clearance is suspended. */
   readonly hours: ServiceHours | null
   readonly overrides: readonly HoursOverride[]
@@ -90,6 +92,7 @@ export const CROSSINGS: readonly Crossing[] = [
     nameZh: '羅湖',
     aliases: [],
     portNames: [],
+    railStation: 'LOW',
     hours: { open: DAY_START, close: MIDNIGHT },
     ...reviewed,
   },
@@ -99,6 +102,7 @@ export const CROSSINGS: readonly Crossing[] = [
     nameZh: '落馬洲支線',
     aliases: ['Futian'],
     portNames: [],
+    railStation: 'LMC',
     hours: { open: DAY_START, close: EVENING_END },
     ...reviewed,
   },

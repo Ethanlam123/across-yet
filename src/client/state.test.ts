@@ -35,13 +35,30 @@ const SAVED: Settings = {
   direction: 'to-hong-kong',
   lang: 'zh-HK',
   busRoute: '968',
+  station: 'HUH',
 }
 const storageWith = (settings: Settings): SettingsStorage =>
   memoryStorage({ 'across-yet-settings': JSON.stringify(settings) })
 
 describe('settings', () => {
-  it('defaults to Lo Wu and Lok Ma Chau Spur Line, leaving for Shenzhen, on bus B10', () => {
+  it('defaults to Lo Wu and Lok Ma Chau Spur Line, leaving for Shenzhen, on bus B10 from Kowloon Tong', () => {
     expect(readSettings(null, '', null)).toEqual(DEFAULT_SETTINGS)
+    expect(DEFAULT_SETTINGS.station).toBe('KOT')
+  })
+
+  it('reads the saved train station', () => {
+    expect(readSettings(storageWith(SAVED), '', null).station).toBe('HUH')
+  })
+
+  it.each([
+    ['a station that runs on race days only', 'RAC'],
+    ['a station at the border, where the way back begins', 'LOW'],
+    ['an unknown code', 'XYZ'],
+    ['a name instead of a code', 'Kowloon Tong'],
+  ])('keeps the default station for %s', (_case, station) => {
+    expect(
+      readSettings(storageWith({ ...SAVED, station }), '', null).station,
+    ).toBe(DEFAULT_SETTINGS.station)
   })
 
   it('reads the two crossings and the direction from a shared link', () => {

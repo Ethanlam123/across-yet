@@ -5,6 +5,7 @@ import {
   type Direction,
   type Lang,
 } from '../shared/service-record.ts'
+import { DEFAULT_STATION, HOME_STATIONS } from './train.ts'
 
 export interface Settings {
   /** The two crossings on the board, in display order. */
@@ -12,6 +13,8 @@ export interface Settings {
   readonly direction: Direction
   readonly lang: Lang
   readonly busRoute: string
+  /** The East Rail station the traveller starts from, as the feed codes it. */
+  readonly station: string
 }
 
 /** The least a browser must offer to save something. It matches window.localStorage. */
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   direction: 'to-shenzhen',
   lang: 'en',
   busRoute: 'B10',
+  station: DEFAULT_STATION,
 }
 
 export const SETTINGS_KEY = 'across-yet-settings'
@@ -33,7 +37,9 @@ export const BUS_ROUTE_KEY = 'across-yet-bus-route'
 
 const DIRECTIONS: readonly string[] = ['to-shenzhen', 'to-hong-kong']
 
-type Saved = Partial<Pick<Settings, 'pins' | 'direction' | 'lang' | 'busRoute'>>
+type Saved = Partial<
+  Pick<Settings, 'pins' | 'direction' | 'lang' | 'busRoute' | 'station'>
+>
 
 function boardCode(value: unknown): BoardCode | null {
   return typeof value === 'string' &&
@@ -63,6 +69,14 @@ function langFrom(value: unknown): Lang | null {
   return value === 'en' || value === 'zh-HK' ? value : null
 }
 
+/** A station the feed codes and a traveller can start from. Anything else falls back to the default. */
+function stationFrom(value: unknown): string | null {
+  return typeof value === 'string' &&
+    HOME_STATIONS.some(({ code }) => code === value)
+    ? value
+    : null
+}
+
 /** Accepts a bus route as a traveller types it, so " b10 " becomes "B10". Anything else falls back to B10. */
 export function normaliseRoute(typed: unknown): string {
   const route = typeof typed === 'string' ? typed.trim().toUpperCase() : ''
@@ -83,11 +97,13 @@ function savedSettings(text: string | null): Saved {
   const pins = Array.isArray(saved.pins) ? pinsFrom(saved.pins) : null
   const direction = directionFrom(saved.direction)
   const lang = langFrom(saved.lang)
+  const station = stationFrom(saved.station)
   return {
     ...(pins && { pins }),
     ...(direction && { direction }),
     ...(lang && { lang }),
     busRoute: normaliseRoute(saved.busRoute),
+    ...(station !== null && { station }),
   }
 }
 
@@ -140,6 +156,7 @@ export function readSettings(
     direction: linkDirection ?? saved.direction ?? DEFAULT_SETTINGS.direction,
     lang: saved.lang ?? browserLang ?? DEFAULT_SETTINGS.lang,
     busRoute: saved.busRoute ?? DEFAULT_SETTINGS.busRoute,
+    station: saved.station ?? DEFAULT_SETTINGS.station,
   }
 }
 

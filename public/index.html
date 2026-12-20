@@ -7,7 +7,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       name="description"
-      content="Opening hours, Hong Kong Immigration queue status and bus times for crossing between Hong Kong and Shenzhen."
+      content="Opening hours, Hong Kong Immigration queue status, bus and train times for crossing between Hong Kong and Shenzhen."
     />
     <title>Across yet: Hong Kong and Shenzhen crossings</title>
     <link
@@ -130,8 +130,8 @@
           </button>
         </div>
         <p class="panel-note" data-copy="settingsNote">
-          Crossings, direction and language are saved in this browser only.
-          Nothing is stored on a server.
+          Crossings, direction, language, bus route and train station are saved
+          in this browser only. Nothing is stored on a server.
         </p>
         <p class="panel-note" data-copy="suspendedNote">
           Sha Tau Kok is not listed: passenger clearance is suspended until
@@ -184,6 +184,28 @@
             times: New Lantao Bus open data.
           </p>
         </section>
+
+        <!-- Only the script can fill the rows in, so the page keeps the panel out of sight until then. -->
+        <section
+          class="panel"
+          id="train-panel"
+          aria-labelledby="train-title"
+          hidden
+        >
+          <div class="panel-head">
+            <h2 id="train-title" data-copy="myTrain">My train</h2>
+            <div class="field station-field" id="station-field">
+              <label for="station" data-copy="trainStation">Station</label>
+              <select class="select" id="station"></select>
+            </div>
+          </div>
+          <div id="train-note"></div>
+          <p class="visually-hidden" id="train-status" role="status"></p>
+          <div class="train-body" id="train-body"></div>
+          <p class="panel-note" data-copy="trainCredit">
+            Train times and last trains: MTR Corporation open data.
+          </p>
+        </section>
       </div>
 
       <footer class="credit">
@@ -209,10 +231,10 @@
         </ul>
         <p data-copy="credit">
           Data: Immigration Department and Transport Department, Government of
-          the Hong Kong Special Administrative Region, and Citybus and New
-          Lantao Bus, via DATA.GOV.HK. Rights in the original data belong to the
-          Government and the respective providers. This independent project has
-          no government endorsement.
+          the Hong Kong Special Administrative Region, Citybus, New Lantao Bus
+          and MTR Corporation, via DATA.GOV.HK. Rights in the original data
+          belong to the Government, MTR Corporation and the respective
+          providers. This independent project has no government endorsement.
         </p>
       </footer>
     </main>

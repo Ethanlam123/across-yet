@@ -1,0 +1,58 @@
+# Records the public queue feed every five minutes for the PRD's evidence (PRD D30).
+# It changes nothing the board serves, and it pushes nothing: a push would start a Vercel preview each time.
+name: Sampler
+
+on:
+  schedule:
+    # Six times a day, UTC, at minute 13: the start of an hour is when GitHub delays scheduled runs most.
+    - cron: '13 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: >-
+          How many samples to take, five minutes apart. One is enough to try the workflow.
+        default: '45'
+
+permissions:
+  contents: read
+
+# One run at a time, so a delayed run cannot overlap the next one.
+concurrency:
+  group: sampler
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    # Forty-five samples take about 220 minutes, and under 228 even if the provider times out on every one.
+    # The limit is set well below the six hours a job may run, so this timeout and not the platform ends it.
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Sample the queue feed every five minutes
+        env:
+          SAMPLES: ${{ inputs.samples || '45' }}
+        run: |
+          mkdir -p samples
+          # No wait after the last sample, so the run ends as soon as its data is complete.
+          # A sample that crashes is reported and the run goes on: the samples after it are still worth keeping.
+          for sample in $(seq 1 "$SAMPLES"); do
+            { node scripts/sample.mjs >> "samples/$(date -u +%F).ndjson"; } \
+              || echo "::warning::Sample $sample could not be taken"
+            [ "$sample" = "$SAMPLES" ] || sleep 300
+          done
+      - name: Keep the samples
+        # Also after a timeout or a cancel, so a run that is cut short keeps what it has.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: queue-samples-${{ github.run_id }}
+          path: samples/
+          retention-days: 90
+          if-no-files-found: error

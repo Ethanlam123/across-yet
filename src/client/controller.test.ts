@@ -53,6 +53,36 @@ const TIMES = {
 }
 const LOADING = { status: 'loading' }
 const UNAVAILABLE: Brief = { status: 'band', band: 'unavailable' }
+/** One train as MTR's feed sends it: Hong Kong time without a zone. */
+const train = (dest: string, time: string) => ({
+  dest,
+  time: `2026-12-16 ${time}`,
+  plat: '1',
+  ttnt: '1',
+})
+/** MTR's reply for one station at NOW. */
+const trainsAt = (station: string, up: unknown[], down: unknown[] = []) => ({
+  sys_time: '2026-12-16 10:52:04',
+  curr_time: '2026-12-16 10:52:00',
+  data: { [`EAL-${station}`]: { UP: up, DOWN: down } },
+  status: 1,
+  message: 'successful',
+  isdelay: 'N',
+})
+const KOWLOON_TONG = trainsAt('KOT', [
+  train('LMC', '10:55:01'),
+  train('LOW', '10:53:01'),
+  train('LOW', '10:58:01'),
+])
+const TRAINS = {
+  KOT: KOWLOON_TONG,
+  LOW: trainsAt(
+    'LOW',
+    [],
+    [train('ADM', '10:55:01'), train('HUH', '11:02:01')],
+  ),
+  LMC: trainsAt('LMC', [], [train('ADM', '11:03:01')]),
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -77,7 +107,11 @@ function setup(overrides: Partial<BoardSources> = {}) {
   const storage = memoryStorage()
   const changed = vi.fn()
   const links: string[] = []
-  const asked = { reading: [] as boolean[], times: [] as Direction[] }
+  const asked = {
+    reading: [] as boolean[],
+    times: [] as Direction[],
+    trains: [] as string[][],
+  }
   const sources: BoardSources = {
     storage,
     settings: DEFAULT_SETTINGS,
@@ -87,6 +121,10 @@ function setup(overrides: Partial<BoardSources> = {}) {
     loadReading: async (fresh) => {
       asked.reading.push(fresh)
       return READING
+    },
+    loadTrains: async (stations) => {
+      asked.trains.push([...stations])
+      return TRAINS
     },
     resolveRoute: async () => B10,
     loadTimes: async (_route, direction) => {
@@ -266,6 +304,15 @@ describe('My bus', () => {
     expect(board.model().bus.status).toBe('times')
     expect(asked.times).toEqual(['to-shenzhen', 'to-hong-kong'])
     expect(board.model().terminus).toEqual(KWAI_FONG)
+    expect(board.model().stops).toEqual(B10.stops.I)
+  })
+
+  it('names the stops as soon as the route is known, before their times arrive', () => {
+    const { board } = setup()
+
+    // With the names, the rows can be laid out with blank tickets, so the list has its final height.
+    expect(board.model().bus).toEqual(LOADING)
+    expect(board.model().stops).toEqual(B10.stops.O)
   })
 
   it('drops a bus answer that is still on its way when the route changes', async () => {
@@ -323,6 +370,23 @@ describe('My bus', () => {
         throw new Error('offline')
       },
     })
+    await board.refresh()
+
+    expect(board.model().bus).toEqual({ status: 'unavailable' })
+  })
+
+  it('never leaves an earlier bus time on screen once the feed fails', async () => {
+    let failing = false
+    const { board } = setup({
+      loadTimes: async () => {
+        if (failing) throw new Error('offline')
+        return TIMES
+      },
+    })
+    await board.refresh()
+    expect(kwaiFongTimes(board)).toEqual(['10:53', '10:58'])
+
+    failing = true
     await board.refresh()
 
     expect(board.model().bus).toEqual({ status: 'unavailable' })
@@ -407,6 +471,196 @@ describe('My bus', () => {
       route: 'B13',
       company: 'CTB',
     })
+  })
+})
+
+describe('My train', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** The times shown on a rail crossing's card, or null while none can be shown. */
+  const trainsTo = (
+    board: ReturnType<typeof createBoard>,
+    code: string,
+  ): readonly string[] | null => {
+    const { trains } = board.model()
+    if (trains.status !== 'times') return null
+    return trains.lines[code]?.times ?? []
+  }
+
+  it('asks for the chosen station on the way to Shenzhen, and shows only the trains bound for each crossing', async () => {
+    const { board, asked } = setup()
+
+    expect(board.model().trains).toEqual(LOADING)
+    await board.refresh()
+
+    expect(asked.trains).toEqual([['KOT']])
+    expect(trainsTo(board, 'LWS')).toEqual([
+      '2026-12-16T10:53:01+08:00',
+      '2026-12-16T10:58:01+08:00',
+    ])
+    expect(trainsTo(board, 'LSC')).toEqual(['2026-12-16T10:55:01+08:00'])
+  })
+
+  it('asks for each crossing’s own station on the way back', async () => {
+    const { board, asked } = setup()
+    await board.refresh()
+
+    await board.setDirection('to-hong-kong')
+
+    expect(asked.trains).toEqual([['KOT'], ['LOW', 'LMC']])
+    expect(trainsTo(board, 'LWS')).toHaveLength(2)
+    expect(trainsTo(board, 'LSC')).toHaveLength(1)
+  })
+
+  it('asks for nothing when no railway reaches a crossing on the board', async () => {
+    const { board, asked } = setup({
+      settings: { ...DEFAULT_SETTINGS, pins: ['HGP', 'SBC'] },
+    })
+    await board.refresh()
+    await board.setDirection('to-hong-kong')
+
+    expect(asked.trains).toEqual([])
+  })
+
+  it('shows the line as loading from a direction switch until the answer arrives', async () => {
+    const answer = deferred<Readonly<Record<string, unknown>>>()
+    const { board } = setup({
+      loadTrains: async (stations) =>
+        stations.includes('LOW') ? answer.promise : TRAINS,
+    })
+    await board.refresh()
+    expect(board.model().trains.status).toBe('times')
+
+    const switching = board.setDirection('to-hong-kong')
+    // No train of the old direction may stay on screen under the new one.
+    expect(board.model().trains).toEqual(LOADING)
+
+    answer.resolve(TRAINS)
+    await switching
+    expect(board.model().trains.status).toBe('times')
+  })
+
+  it('shows trains as unavailable when the feed cannot be reached, and never an earlier train', async () => {
+    let failing = false
+    const { board } = setup({
+      loadTrains: async () => {
+        if (failing) throw new Error('offline')
+        return TRAINS
+      },
+    })
+    await board.refresh()
+    expect(trainsTo(board, 'LWS')).toHaveLength(2)
+
+    failing = true
+    await board.refresh()
+
+    expect(board.model().trains).toEqual({ status: 'unavailable' })
+  })
+
+  it('shows trains as unavailable when a reply cannot be read', async () => {
+    const { board } = setup({ loadTrains: async () => ({}) })
+    await board.refresh()
+
+    expect(board.model().trains).toEqual({ status: 'unavailable' })
+  })
+
+  it('links to MTR’s notice while the feed reports special arrangements', async () => {
+    const { board } = setup({
+      loadTrains: async () => ({
+        KOT: {
+          ...KOWLOON_TONG,
+          status: 0,
+          url: 'https://www.mtr.com.hk/alert/x.html',
+        },
+      }),
+    })
+    await board.refresh()
+
+    expect(board.model().trains).toEqual({
+      status: 'notice',
+      url: 'https://www.mtr.com.hk/alert/x.html',
+    })
+  })
+
+  it('drops a train the moment it passes, without asking the feed again', async () => {
+    const { board, asked } = setup()
+    await board.refresh()
+    expect(trainsTo(board, 'LWS')).toHaveLength(2)
+
+    vi.setSystemTime(NOW + 60_000)
+
+    expect(trainsTo(board, 'LWS')).toEqual(['2026-12-16T10:58:01+08:00'])
+    expect(asked.trains).toHaveLength(1)
+  })
+
+  it('shows trains as unavailable once the feed’s data time is more than two minutes old', async () => {
+    const { board } = setup()
+    await board.refresh()
+
+    // The reply was four seconds old at NOW.
+    vi.setSystemTime(NOW + 116_000)
+    expect(board.model().trains.status).toBe('times')
+
+    vi.setSystemTime(NOW + 117_000)
+    expect(board.model().trains).toEqual({ status: 'unavailable' })
+  })
+
+  it('drops an answer that is still on its way when the station changes', async () => {
+    const old = deferred<Readonly<Record<string, unknown>>>()
+    let asks = 0
+    const { board } = setup({
+      loadTrains: async () =>
+        asks++ === 0
+          ? old.promise
+          : {
+              HUH: trainsAt('HUH', [
+                train('LOW', '10:53:01'),
+                train('LMC', '10:55:01'),
+              ]),
+            },
+    })
+
+    const first = board.refresh()
+    const switching = board.setStation('HUH')
+    await switching
+    // Kowloon Tong's answer arrives late, after Hung Hom's own answer is on screen.
+    old.resolve(TRAINS)
+    await first
+
+    expect(board.model().settings.station).toBe('HUH')
+    expect(trainsTo(board, 'LWS')).toEqual(['2026-12-16T10:53:01+08:00'])
+  })
+
+  it('saves the chosen station', async () => {
+    const { board, storage } = setup()
+    await board.setStation('HUH')
+
+    expect(readSettings(storage, '', null).station).toBe('HUH')
+  })
+
+  it('asks again when a pin changes which crossings a railway reaches', async () => {
+    const { board, asked } = setup()
+    await board.refresh()
+    await board.setDirection('to-hong-kong')
+
+    await board.setPin(0, 'SBC')
+
+    expect(asked.trains).toEqual([['KOT'], ['LOW', 'LMC'], ['LMC']])
+  })
+
+  it('asks for nothing more when a change of crossings leaves the stations as they were', async () => {
+    const { board, asked } = setup()
+    await board.refresh()
+
+    // On the way to Shenzhen the trains always come from the chosen station.
+    await board.setPin(0, 'HGP')
+
+    expect(asked.trains).toEqual([['KOT']])
+    expect(board.model().trains.status).toBe('times')
   })
 })
 
