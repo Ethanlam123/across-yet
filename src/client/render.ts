@@ -721,17 +721,17 @@ export function createView(
 
   let cardsKey = ''
   let parts: readonly CardParts[] = []
+  const fitWord = (region: Element): void =>
+    fitStatus(region.firstElementChild as HTMLElement | null)
   // A card that changes width, by a turn of the phone or a resize, fits its word again. The hours region
   // stands in for the card's width: fitting the word changes the status region's own height, and a resize
   // notification must never resize what it watches.
   const refit = new ResizeObserver((entries) => {
-    for (const { target } of entries)
-      fitStatus(
-        target.parentElement?.querySelector<HTMLElement>(
-          '.status-region > .status',
-        ) ?? null,
-      )
+    for (const { target } of entries) fitWord(target)
   })
+  // WebKit can skip that notification for a resize. The word then kept the size of the card before it, and
+  // on a narrower card it wrapped. The board is painted every second, so it looks at the width itself.
+  let seenWidth = window.innerWidth
   function buildCards(codes: readonly BoardCode[]): void {
     refit.disconnect()
     // A region with `live` is announced by screen readers when its content changes.
@@ -948,5 +948,10 @@ export function createView(
     }
     paintBus(model, t)
     paintTrains(model, t)
+    // Last, after every write above: reading the width lays the page out.
+    if (window.innerWidth !== seenWidth) {
+      seenWidth = window.innerWidth
+      for (const part of parts) fitWord(part.status)
+    }
   }
 }

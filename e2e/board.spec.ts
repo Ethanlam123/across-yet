@@ -1111,122 +1111,137 @@ const wordSizes = (page: Page) =>
     ].map((node) => parseFloat(getComputedStyle(node).fontSize)),
   )
 
-test('T23 @smoke nothing on the page moves when the reading, a band or the bus times change', async ({
-  page,
-}) => {
-  // On a phone the page moved by itself while its data arrived, and again whenever a reading changed.
-  const readingGate = deferred()
-  const lookupGate = deferred()
-  const timesGate = deferred()
-  let code: number | null = 0
-  const feed: ReadingMock = {
-    firstGate: readingGate.promise,
-    // The file was rebuilt 5 minutes ago, so no warning about its age is part of the comparison.
-    reply: () =>
-      reading(
-        Object.fromEntries(
-          ['LWS', 'LSC', 'HGP', 'SBC', 'HYW', 'MKT'].map((name) => [
-            name,
-            code === null ? null : [code, code],
-          ]),
+// WebKit can skip the notification that a card changed width. The board also looks at the window's width
+// each second, so the same steps must hold with every such notification silenced.
+for (const quiet of [false, true]) {
+  test(`T23 @smoke nothing on the page moves when the reading, a band or the bus times change${
+    quiet ? ', with no size notification' : ''
+  }`, async ({ page }) => {
+    // On a phone the page moved by itself while its data arrived, and again whenever a reading changed.
+    if (quiet)
+      await page.addInitScript(() => {
+        window.ResizeObserver = class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      })
+    const readingGate = deferred()
+    const lookupGate = deferred()
+    const timesGate = deferred()
+    let code: number | null = 0
+    const feed: ReadingMock = {
+      firstGate: readingGate.promise,
+      // The file was rebuilt 5 minutes ago, so no warning about its age is part of the comparison.
+      reply: () =>
+        reading(
+          Object.fromEntries(
+            ['LWS', 'LSC', 'HGP', 'SBC', 'HYW', 'MKT'].map((name) => [
+              name,
+              code === null ? null : [code, code],
+            ]),
+          ),
+          5,
         ),
-        5,
-      ),
-  }
-  const bus: KmbMock = {
-    firstGate: lookupGate.promise,
-    etaGate: timesGate.promise,
-  }
-  await mockReading(page, feed)
-  await mockKmb(page, bus)
-  // 360 px: a phone of the PRD's size, narrow enough that no face sets a status beside its label.
-  await page.setViewportSize({ width: 360, height: 664 })
-  // The bus fixture's times are for 10:52.
-  await open(page, '10:52:04')
-  await expect(page.locator('#strip .strip-item')).toHaveCount(4)
-  const phone = await layout(page)
+    }
+    const bus: KmbMock = {
+      firstGate: lookupGate.promise,
+      etaGate: timesGate.promise,
+    }
+    await mockReading(page, feed)
+    await mockKmb(page, bus)
+    // 360 px: a phone of the PRD's size, narrow enough that no face sets a status beside its label.
+    await page.setViewportSize({ width: 360, height: 664 })
+    // The bus fixture's times are for 10:52.
+    await open(page, '10:52:04')
+    await expect(page.locator('#strip .strip-item')).toHaveCount(4)
+    const phone = await layout(page)
 
-  // The first reading, then the route's name, then Busy, Very busy and a missing entry.
-  readingGate.release()
-  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
-  expect(await layout(page)).toEqual(phone)
-  lookupGate.release()
-  await expect(page.locator('#bus-heading')).toContainText('towards')
-  expect(await layout(page)).toEqual(phone)
-  const bands: readonly (readonly [number | null, string])[] = [
-    [1, 'busy'],
-    [2, 'very-busy'],
-    [null, 'unavailable'],
-    [2, 'very-busy'],
-  ]
-  for (const [next, band] of bands) {
-    code = next
-    await page.clock.fastForward('00:46')
-    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', band)
+    // The first reading, then the route's name, then Busy, Very busy and a missing entry.
+    readingGate.release()
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
     expect(await layout(page)).toEqual(phone)
-  }
+    lookupGate.release()
+    await expect(page.locator('#bus-heading')).toContainText('towards')
+    expect(await layout(page)).toEqual(phone)
+    const bands: readonly (readonly [number | null, string])[] = [
+      [1, 'busy'],
+      [2, 'very-busy'],
+      [null, 'unavailable'],
+      [2, 'very-busy'],
+    ]
+    for (const [next, band] of bands) {
+      code = next
+      await page.clock.fastForward('00:46')
+      await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', band)
+      expect(await layout(page)).toEqual(phone)
+    }
 
-  // Wider than any device's face draws it. Once the card widens it looks at its word again, sets it
-  // smaller still and keeps it on one line.
-  await page.evaluate(() =>
-    document
-      .querySelectorAll<HTMLElement>('.status:not(.chip)')
-      .forEach((sticker) => {
-        sticker.style.letterSpacing = '0.3em'
-      }),
-  )
+    // Wider than any device's face draws it. Once the card widens it looks at its word again, sets it
+    // smaller still and keeps it on one line.
+    await page.evaluate(() =>
+      document
+        .querySelectorAll<HTMLElement>('.status:not(.chip)')
+        .forEach((sticker) => {
+          sticker.style.letterSpacing = '0.3em'
+        }),
+    )
 
-  // The bus times on a wide screen, where no name wraps: as they arrive, when a stop has no bus
-  // left, and when the feed fails.
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await expect.poll(() => wordLines(page)).toEqual([1, 1])
-  const wide = await layout(page)
-  // The page's clock has moved on since 10:52, so the fixture's data time moves with it.
-  bus.generated = '2026-12-16T10:55:00+08:00'
-  timesGate.release()
-  await expect(page.locator('.stop')).toHaveCount(4)
-  expect(await layout(page)).toEqual(wide)
-  const list = await page
-    .locator('.stops')
-    .evaluate((node) => node.getBoundingClientRect().height)
-  bus.records = EXAMPLE_RECORDS.filter((record) => record.seq !== 1)
-  await page.clock.fastForward('00:46')
-  await expect(page.locator('.eta-empty')).toHaveCount(1)
-  // The list's own height: a shorter stop inside it would not move anything the page's layout shows.
-  expect(
-    await page
+    // The bus times on a wide screen, where no name wraps: as they arrive, when a stop has no bus
+    // left, and when the feed fails.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect.poll(() => wordLines(page)).toEqual([1, 1])
+    const wide = await layout(page)
+    // The page's clock has moved on since 10:52, so the fixture's data time moves with it.
+    bus.generated = '2026-12-16T10:55:00+08:00'
+    timesGate.release()
+    await expect(page.locator('.stop')).toHaveCount(4)
+    expect(await layout(page)).toEqual(wide)
+    const list = await page
       .locator('.stops')
-      .evaluate((node) => node.getBoundingClientRect().height),
-  ).toBe(list)
-  expect(await layout(page)).toEqual(wide)
-  // A failed refresh replaces the last times with the note at once (R15), and the list keeps its height.
-  bus.abort = true
-  await page.clock.fastForward('05:30')
-  await expect(page.locator('#bus-body')).toContainText(
-    'Bus times are unavailable',
-  )
-  expect(await layout(page)).toEqual(wide)
+      .evaluate((node) => node.getBoundingClientRect().height)
+    bus.records = EXAMPLE_RECORDS.filter((record) => record.seq !== 1)
+    await page.clock.fastForward('00:46')
+    await expect(page.locator('.eta-empty')).toHaveCount(1)
+    // The list's own height: a shorter stop inside it would not move anything the page's layout shows.
+    expect(
+      await page
+        .locator('.stops')
+        .evaluate((node) => node.getBoundingClientRect().height),
+    ).toBe(list)
+    expect(await layout(page)).toEqual(wide)
+    // A failed refresh replaces the last times with the note at once (R15), and the list keeps its height.
+    bus.abort = true
+    await page.clock.fastForward('05:30')
+    await expect(page.locator('#bus-body')).toContainText(
+      'Bus times are unavailable',
+    )
+    expect(await layout(page)).toEqual(wide)
 
-  // Back on a wide card, fresh stickers are the same height as the stretched ones, so the stretch kept
-  // the cards still.
-  code = 0
-  await page.clock.fastForward('00:46')
-  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
-  expect(await layout(page)).toEqual(wide)
+    // Back on a wide card, fresh stickers are the same height as the stretched ones, so the stretch kept
+    // the cards still.
+    code = 0
+    await page.clock.fastForward('00:46')
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'normal')
+    expect(await layout(page)).toEqual(wide)
 
-  // A card that changes width fits its word again: on the phone the word is smaller, and back on the
-  // wide card it has the size it was first given there.
-  code = 2
-  await page.clock.fastForward('00:46')
-  await expect(bandOf(page, 'Lo Wu')).toHaveAttribute('data-band', 'very-busy')
-  const wideWord = (await wordSizes(page))[0]
-  await page.setViewportSize({ width: 360, height: 664 })
-  await expect.poll(() => layout(page)).toEqual(phone)
-  expect((await wordSizes(page))[0]).toBeLessThan(wideWord ?? 0)
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await expect.poll(() => layout(page)).toEqual(wide)
-  await expect.poll(async () => (await wordSizes(page))[0]).toBe(wideWord)
-})
+    // A card that changes width fits its word again: on the phone the word is smaller, and back on the
+    // wide card it has the size it was first given there.
+    code = 2
+    await page.clock.fastForward('00:46')
+    await expect(bandOf(page, 'Lo Wu')).toHaveAttribute(
+      'data-band',
+      'very-busy',
+    )
+    const wideWord = (await wordSizes(page))[0]
+    await page.setViewportSize({ width: 360, height: 664 })
+    await expect.poll(() => layout(page)).toEqual(phone)
+    expect((await wordSizes(page))[0]).toBeLessThan(wideWord ?? 0)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect.poll(() => layout(page)).toEqual(wide)
+    await expect.poll(async () => (await wordSizes(page))[0]).toBe(wideWord)
+  })
+}
 
 test.describe('My bus', () => {
   test('T12 lists each stop with up to three future times in order, tags a scheduled time and shows the data time', async ({
